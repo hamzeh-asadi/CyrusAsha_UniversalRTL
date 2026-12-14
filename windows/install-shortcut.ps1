@@ -1,9 +1,9 @@
-# CyrusAsha_UniversalRTL-1.0.0 - create a Desktop shortcut for the Control Panel
+# CyrusAsha_UniversalRTL-1.1.0 - create a Desktop shortcut for the Control Panel
 # Usage (PowerShell):  .\install-shortcut.ps1
 # This file is ASCII-only on purpose: Windows PowerShell 5.1 reads
 # UTF-8 files without a BOM as ANSI, which breaks non-ASCII text.
 param(
-  [string]$Name = "CyrusAsha_UniversalRTL-1.0.0",
+  [string]$Name = "CyrusAsha_UniversalRTL-1.1.0",
   [string]$Port = "4477"
 )
 
@@ -45,7 +45,7 @@ $lnk = $shell.CreateShortcut($lnkPath)
 $lnk.TargetPath = $target
 $lnk.WorkingDirectory = $root
 $lnk.WindowStyle = 7
-$lnk.Description = "CyrusAsha_UniversalRTL-1.0.0 - smart RTL for AI agent environments"
+$lnk.Description = "CyrusAsha_UniversalRTL-1.1.0 - smart RTL for AI agent environments"
 if (Test-Path $ico) { $lnk.IconLocation = $ico }
 $lnk.Save()
 

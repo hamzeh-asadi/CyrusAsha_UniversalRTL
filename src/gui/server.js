@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * CyrusAsha_UniversalRTL-1.0.0 — Control Panel (مرکز کنترل گرافیکی)
+ * CyrusAsha_UniversalRTL-1.1.0 — Control Panel (مرکز کنترل گرافیکی)
  *
  * یک برنامه‌ی محلی با رابط فارسی که بدون ترمینال، اپ‌های Electron را پیدا و
  * با یک کلیک پچ/آنپچ می‌کند، افزونه‌ی IDE را نصب می‌کند و تنظیمات را ذخیره می‌کند.
@@ -20,7 +20,7 @@ const asar = require('../patcher/asar');
 const scanner = require('../patcher/scan');
 
 /* ============================================================================
- * مرکز کنترل CyrusAsha_UniversalRTL-1.0.0 — سرور محلی
+ * مرکز کنترل CyrusAsha_UniversalRTL-1.1.0 — سرور محلی
  * ----------------------------------------------------------------------------
  * این فایل یک «سرور HTTP کوچک» است که روی کامپیوتر خودت اجرا می‌شود.
  * مرورگر به آن وصل می‌شود، رابط فارسی/انگلیسی را نشان می‌دهد و درخواست‌ها
@@ -846,7 +846,7 @@ function startListening(port) {
     log('platform_info', 'info', { platform: process.platform, version: readEngineVersion() });
     const url = 'http://localhost:' + port;
     console.log('');
-    console.log('  CyrusAsha_UniversalRTL-1.0.0 Control Panel → ' + url);
+    console.log('  CyrusAsha_UniversalRTL-1.1.0 Control Panel → ' + url);
     console.log('  (standalone: ' + (isStandalone() ? 'yes' : 'no') + ' — root: ' + ROOT + ')');
     console.log('');
     // گرم‌کردن کش اسکن در پس‌زمینه: اسکن همه‌ی درایوها/دفتر ثبت ممکن است چند

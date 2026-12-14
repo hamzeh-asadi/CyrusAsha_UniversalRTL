@@ -6,3 +6,7 @@ demo/screenshot*.png
 demo/gui-screenshot.png
 build/
 release/
+
+# Local agent tooling (junctions to %USERPROFILE%\.agents and Perch workspace config)
+.agents/
+.perch/

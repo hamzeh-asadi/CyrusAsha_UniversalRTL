@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * CyrusAsha_UniversalRTL-1.0.0 — Electron patcher (Windows / macOS / Linux)
+ * CyrusAsha_UniversalRTL-1.1.0 — Electron patcher (Windows / macOS / Linux)
  *
- * Injects the CyrusAsha_UniversalRTL-1.0.0 engine into a standalone Electron app (e.g. Hermes,
+ * Injects the CyrusAsha_UniversalRTL-1.1.0 engine into a standalone Electron app (e.g. Hermes,
  * Freebuff, OpenCode desktop, Claude Desktop, ChatGPT Desktop, Cursor…).
  *
  * Usage (Windows PowerShell / CMD):
@@ -84,7 +84,7 @@ const SCRIPT_EXTS = new Set(['.js', '.cjs']);
  *     سیاست CSP برنامه را تغییر نمی‌دهد و unsafe-eval اضافه نمی‌کند
  *   - گزارش runtime فقط با opt-in و فقط شامل نسخه/وضعیت/شمارنده‌هاست؛ متن گفتگو را نمی‌خواند
  * ========================================================================== */
-const HOOK_SOURCE = `/* CyrusAsha_UniversalRTL-1.0.0 runtime hook v3 (https://github.com/rtl-universal) */
+const HOOK_SOURCE = `/* CyrusAsha_UniversalRTL-1.1.0 runtime hook v3 (https://github.com/rtl-universal) */
 (function () {
   'use strict';
   var electron = null;
@@ -1067,7 +1067,7 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log(`
-CyrusAsha_UniversalRTL-1.0.0 — پچر راست‌چین هوشمند برای اپ‌های Electron
+CyrusAsha_UniversalRTL-1.1.0 — پچر راست‌چین هوشمند برای اپ‌های Electron
 ════════════════════════════════════════════════════════════
 
   node patch-electron.js [گزینه‌ها]

@@ -1,8 +1,16 @@
 # Builds and release artifacts / ساخت و بسته‌های انتشار
 
-**CyrusAsha_UniversalRTL-1.0.0 · version `1.0.0`**
+**CyrusAsha_UniversalRTL-1.1.0 · version `1.1.0`**
 
 ## فارسی
+
+### تغییرات نسخه‌ی 1.1.0
+
+- شناسایی پویا و چنددرایوی Agentها (`src/patcher/scan.js`): اسکن همه‌ی درایوهای ویندوز، دفتر ثبت Uninstall، میان‌برهای Start Menu/Desktop، پوشه‌های کاربر و مسیرهای دستی/env.
+- پشتیبانی از اپ‌های unpacked (`resources/app` یا `resources/app-<version>`).
+- به‌روزرسانی پنل کنترل (خط اسکن پویا، نشان درایو، نشان «بدون ASAR»، کادر «افزودن مسیر» برای پوشه‌ی والد/ریشه‌ی درایو).
+- آزمون تازه‌ی `test/dynamic-scan.test.js` و اسکریپت `npm run test:scan`.
+- نسخه‌ی همه‌ی بسته‌ها و رشته‌های برند به `1.1.0` ارتقا یافت.
 
 ### پیش‌نیازهای ساخت
 
@@ -62,6 +70,14 @@ npm run lint:firefox
 `test:all` شامل آزمون‌های موتور، ASAR، patcher، افزونه‌ی VS Code، Windows، launcherها و Chrome/Firefox است. آزمون GUI و demo جداگانه‌اند و به مرورگر Playwright نیاز دارند؛ یک‌بار `npx playwright install chromium` اجرا کنید (در Linux، در صورت نیاز `npx playwright install-deps chromium` نیز لازم است). `test/browser-extension.test.js` علاوه بر manifestها، مجوزهای میزبان اختیاری، درخواست/لغو مجوز سایت دلخواه و ثبت پویای اسکریپت را شبیه‌سازی می‌کند؛ این آزمون‌ها امضای فروشگاه یا نصب روی حساب واقعی مرورگر را شبیه‌سازی نمی‌کنند.
 
 ## English
+
+### What's new in 1.1.0
+
+- Dynamic, multi-drive agent discovery (`src/patcher/scan.js`): scans every Windows drive, the Uninstall registry, Start Menu/Desktop shortcuts, per-user folders, and manual/env paths.
+- Unpacked app support (`resources/app` or `resources/app-<version>`).
+- Control Panel updates (dynamic-scan line, drive chip, **Unpacked** badge, **Add path** field for a parent folder or drive root).
+- New test `test/dynamic-scan.test.js` and the `npm run test:scan` script.
+- All package versions and brand strings bumped to `1.1.0`.
 
 ### Build requirements
 

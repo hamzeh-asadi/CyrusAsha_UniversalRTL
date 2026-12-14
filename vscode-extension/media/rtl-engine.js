@@ -1,5 +1,5 @@
 /*!
- * CyrusAsha_UniversalRTL-1.0.0 — موتور راست‌چین هوشمند برای محیط‌های Agent
+ * CyrusAsha_UniversalRTL-1.1.0 — موتور راست‌چین هوشمند برای محیط‌های Agent
  * https://github.com/rtl-universal
  *
  * Works everywhere: VS Code-family workbench, standalone Electron apps, web AI chats.
@@ -13,7 +13,7 @@
 (function (global) {
   'use strict';
 
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
 
   /* ------------------------------------------------------------------ *
    * 1. Configuration

@@ -14,6 +14,7 @@ const official = require('@electron/asar');
 const { chromium } = require('playwright');
 
 const ROOT = path.join(__dirname, '..');
+const PROJECT_VERSION = require('../package.json').version;
 const PORT = 4488;
 const BASE = 'http://127.0.0.1:' + PORT;
 
@@ -81,7 +82,7 @@ async function overwriteEmbeddedEngine(asarPath, engineText) {
       RTL_UNIVERSAL_DISABLE_DEFAULT_SCAN: '1',
       RTL_UNIVERSAL_HOME: homeDir,
       RTL_CHROME_EXTENSION_KEY: path.join(homeDir, 'chrome-test-signing.pem'),
-      RTL_CHROME_EXTENSION_OUTPUT: path.join(homeDir, 'CyrusAsha_UniversalRTL-1.0.0-Chrome.crx'),
+      RTL_CHROME_EXTENSION_OUTPUT: path.join(homeDir, 'CyrusAsha_UniversalRTL-' + PROJECT_VERSION + '-Chrome.crx'),
       PORT: String(PORT)
     }),
     stdio: ['ignore', 'pipe', 'pipe']
@@ -125,7 +126,7 @@ async function overwriteEmbeddedEngine(asarPath, engineText) {
       // Verify asar contents
       const main = official.extractFile(alpha2.asar, 'main.js').toString();
       assert.ok(main.includes('rtl-universal-hook'));
-      assert.ok(official.extractFile(alpha2.asar, 'rtl-universal-engine.js').toString().includes('CyrusAsha_UniversalRTL-1.0.0'));
+      assert.ok(official.extractFile(alpha2.asar, 'rtl-universal-engine.js').toString().includes('CyrusAsha_UniversalRTL-' + PROJECT_VERSION));
     });
 
     await test('unpatch endpoint restores the archive', async () => {
@@ -230,7 +231,7 @@ async function overwriteEmbeddedEngine(asarPath, engineText) {
       const res = await fetch(BASE + '/install/browser/chrome.zip');
       const data = Buffer.from(await res.arrayBuffer());
       assert.strictEqual(res.status, 200);
-      assert.ok((res.headers.get('content-disposition') || '').includes('CyrusAsha_UniversalRTL-1.0.0-Chrome.zip'));
+      assert.ok((res.headers.get('content-disposition') || '').includes('CyrusAsha_UniversalRTL-' + PROJECT_VERSION + '-Chrome.zip'));
       assert.strictEqual(data.readUInt32LE(0), 0x04034b50, 'not a ZIP file');
     });
 
@@ -238,7 +239,7 @@ async function overwriteEmbeddedEngine(asarPath, engineText) {
       const res = await fetch(BASE + '/install/browser/chrome.crx');
       const data = Buffer.from(await res.arrayBuffer());
       assert.strictEqual(res.status, 200);
-      assert.ok((res.headers.get('content-disposition') || '').includes('CyrusAsha_UniversalRTL-1.0.0-Chrome.crx'));
+      assert.ok((res.headers.get('content-disposition') || '').includes('CyrusAsha_UniversalRTL-' + PROJECT_VERSION + '-Chrome.crx'));
       assert.ok((res.headers.get('content-type') || '').includes('application/x-chrome-extension'));
       assert.strictEqual(data.toString('ascii', 0, 4), 'Cr24', 'missing CRX magic');
       assert.strictEqual(data.readUInt32LE(4), 3, 'expected CRX version 3');

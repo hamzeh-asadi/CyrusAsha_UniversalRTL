@@ -1,7 +1,7 @@
 {
   "name": "cyrusasha-universalrtl",
-  "version": "1.0.0",
-  "description": "CyrusAsha_UniversalRTL-1.0.0 — smart RTL support for IDEs, Electron apps, and web AI chats.",
+  "version": "1.1.0",
+  "description": "CyrusAsha_UniversalRTL-1.1.0 — smart RTL support for IDEs, Electron apps, and web AI chats.",
   "license": "MIT",
   "author": "CyrusAsha",
   "type": "commonjs",

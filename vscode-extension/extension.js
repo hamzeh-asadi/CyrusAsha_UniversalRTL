@@ -1,5 +1,5 @@
 /**
- * CyrusAsha_UniversalRTL-1.0.0 — extension for VS Code-family IDEs:
+ * CyrusAsha_UniversalRTL-1.1.0 — extension for VS Code-family IDEs:
  * VS Code · VSCodium · Antigravity · Cursor · Windsurf · Kiro · Devin · Trae…
  *
  * How it works (same architecture as the well-known workbench RTL tools):
@@ -8,7 +8,7 @@
  *
  *     resources/app/out/vs/workbench/workbench.desktop.main.js
  *
- * The block contains the CyrusAsha_UniversalRTL-1.0.0 engine (media/rtl-engine.js) + the user
+ * The block contains the CyrusAsha_UniversalRTL-1.1.0 engine (media/rtl-engine.js) + the user
  * configuration. A backup is created once, the patch is written atomically, and
  * it is re-applied automatically after IDE updates (when the bundle is replaced).
  *
@@ -190,7 +190,7 @@ async function applyPatch(silent) {
   if (!file) {
     lastPatchError = 'فایل Workbench پیدا نشد. این IDE با معماری VS Code Workbench سازگار نیست.';
     updateStatus('error');
-    if (!silent) vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.0.0: ' + lastPatchError);
+    if (!silent) vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.1.0: ' + lastPatchError);
     return false;
   }
   try {
@@ -220,7 +220,7 @@ async function applyPatch(silent) {
       'IDE را به‌صورت per-user نصب کن یا دسترسی نوشتن به پوشه نصب بده.';
     updateStatus('error');
     if (!silent) {
-      const choice = await vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.0.0: ' + lastPatchError,
+      const choice = await vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.1.0: ' + lastPatchError,
         'راهنمای دسترسی');
       if (choice) {
         vscode.env.openExternal(vscode.Uri.parse('https://code.visualstudio.com/docs/editor/portable'));
@@ -262,19 +262,19 @@ async function removePatch(silent) {
     updateStatus('off');
     if (!silent) {
       const reload = await vscode.window.showInformationMessage(
-        'CyrusAsha_UniversalRTL-1.0.0 حذف شد. برای اعمال، پنجره را Reload کن.', 'Reload');
+        'CyrusAsha_UniversalRTL-1.1.0 حذف شد. برای اعمال، پنجره را Reload کن.', 'Reload');
       if (reload) vscode.commands.executeCommand('workbench.action.reloadWindow');
     }
     return true;
   } catch (e) {
-    if (!silent) vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.0.0: حذف پچ ممکن نشد — ' + e.message);
+    if (!silent) vscode.window.showErrorMessage('CyrusAsha_UniversalRTL-1.1.0: حذف پچ ممکن نشد — ' + e.message);
     return false;
   }
 }
 
 function needsReloadAfterChange() {
   vscode.window.showInformationMessage(
-    'CyrusAsha_UniversalRTL-1.0.0: تنظیمات ذخیره شد. برای اعمال کامل، پنجره را Reload کن.',
+    'CyrusAsha_UniversalRTL-1.1.0: تنظیمات ذخیره شد. برای اعمال کامل، پنجره را Reload کن.',
     'Reload'
   ).then((c) => { if (c) vscode.commands.executeCommand('workbench.action.reloadWindow'); });
 }
@@ -291,10 +291,10 @@ function updateStatus(forced) {
   const mode = config.get('mode', 'smart');
   if (forced === 'error' || lastPatchError) {
     statusBarItem.text = '$(warning) RTL';
-    statusBarItem.tooltip = 'CyrusAsha_UniversalRTL-1.0.0 — خطا: ' + (lastPatchError || '');
+    statusBarItem.tooltip = 'CyrusAsha_UniversalRTL-1.1.0 — خطا: ' + (lastPatchError || '');
   } else if (!enabled) {
     statusBarItem.text = '$(circle-slash) RTL';
-    statusBarItem.tooltip = 'CyrusAsha_UniversalRTL-1.0.0 غیرفعال — کلیک برای فعال‌سازی';
+    statusBarItem.tooltip = 'CyrusAsha_UniversalRTL-1.1.0 غیرفعال — کلیک برای فعال‌سازی';
   } else if (mode === 'rtl') {
     statusBarItem.text = '$(arrow-right) RTL اجباری';
     statusBarItem.tooltip = 'همه‌ی پیام‌ها راست‌چین';
@@ -412,7 +412,7 @@ function activate(context) {
     const cfg = vscode.workspace.getConfiguration('rtlUniversal');
     if (cfg.get('enabled', true) && hasBlockSafe()) {
       vscode.window.showInformationMessage(
-        'CyrusAsha_UniversalRTL-1.0.0 فعال شد ✅ اگر بعد از Reload پیام «installation appears to be corrupt» دیدی، ' +
+        'CyrusAsha_UniversalRTL-1.1.0 فعال شد ✅ اگر بعد از Reload پیام «installation appears to be corrupt» دیدی، ' +
         'روی «Don\'t show again» بزن؛ این پیام طبیعی است و اثری روی IDE ندارد.',
       ).then(() => context.globalState.update('rtlUniversal.notified', true));
     }

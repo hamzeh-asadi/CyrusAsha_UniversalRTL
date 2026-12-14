@@ -1,5 +1,5 @@
 /**
- * CyrusAsha_UniversalRTL-1.0.0 — engine tests (jsdom)
+ * CyrusAsha_UniversalRTL-1.1.0 — engine tests (jsdom)
  * Run: npm test
  */
 'use strict';
@@ -70,7 +70,7 @@ async function test(name, fn) {
 /* فهرست تست‌ها.
  * هر تست مستقل است: صفحه‌ی خودش را می‌سازد و در پایان می‌بندد. */
 (async function main() {
-  console.log('\nCyrusAsha_UniversalRTL-1.0.0 — engine tests\n');
+  console.log('\nCyrusAsha_UniversalRTL-1.1.0 — engine tests\n');
 
   /* ---------------- Direction detection core ---------------- */
   await test('pure Persian paragraph becomes rtl', async () => {

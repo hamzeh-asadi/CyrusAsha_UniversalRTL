@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const assert = require('assert');
 const Module = require('module');
+const PROJECT_VERSION = require('../package.json').version;
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -115,7 +116,7 @@ function makeContext(state) {
     const content = fs.readFileSync(wbFile, 'utf8');
     assert.ok(content.includes('/*rtl-universal-start*/'));
     assert.ok(content.includes('/*rtl-universal-end*/'));
-    assert.ok(content.includes('CyrusAsha_UniversalRTL-1.0.0'), 'engine must be embedded');
+    assert.ok(content.includes('CyrusAsha_UniversalRTL-' + PROJECT_VERSION), 'engine must be embedded');
     assert.ok(content.startsWith(original), 'original bundle must be preserved');
     assert.ok(fs.existsSync(wbFile + '.rtl-universal.bak'));
     assert.strictEqual(fs.readFileSync(wbFile + '.rtl-universal.bak', 'utf8'), original);

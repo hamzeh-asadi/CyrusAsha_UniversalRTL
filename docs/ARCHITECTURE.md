@@ -1,6 +1,6 @@
 # Architecture / معماری
 
-**CyrusAsha_UniversalRTL-1.0.0 · 1.0.0**
+**CyrusAsha_UniversalRTL-1.1.0 · 1.1.0**
 
 ## فارسی
 

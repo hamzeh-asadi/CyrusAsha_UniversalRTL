@@ -11,6 +11,7 @@ const assert = require('assert');
 const crypto = require('crypto');
 const official = require('@electron/asar');
 const patcher = require('../src/patcher/patch-electron');
+const PROJECT_VERSION = require('../package.json').version;
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -94,7 +95,7 @@ async function makeFakeApp(options = {}) {
     assert.strictEqual(patcher.HOOK_FILE, 'rtl-universal.cjs');
     assert.ok(official.extractFile(asarPath, 'rtl-universal.cjs').toString().includes('web-contents-created'));
     assert.ok(official.extractFile(asarPath, 'rtl-universal.cjs').toString().includes('executeJavaScriptInIsolatedWorld'));
-    assert.ok(official.extractFile(asarPath, 'rtl-universal-engine.js').toString().includes('CyrusAsha_UniversalRTL-1.0.0'));
+    assert.ok(official.extractFile(asarPath, 'rtl-universal-engine.js').toString().includes('CyrusAsha_UniversalRTL-' + PROJECT_VERSION));
     assert.ok(patcher.isPatchCurrent(asarPath), 'new hook and engine must be recognized as current');
     const cfg = JSON.parse(official.extractFile(asarPath, 'rtl-universal.config.json').toString());
     assert.strictEqual(cfg.mode, 'smart');

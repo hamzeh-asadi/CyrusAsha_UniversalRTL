@@ -1,5 +1,5 @@
 /*
- * CyrusAsha_UniversalRTL-1.0.0 browser-extension bootstrap / پیش‌راه‌انداز افزونه‌ی مرورگر
+ * CyrusAsha_UniversalRTL-1.1.0 browser-extension bootstrap / پیش‌راه‌انداز افزونه‌ی مرورگر
  *
  * The extension reads its saved switches asynchronously from browser storage.
  * Mark the engine as deferred first so it does not briefly change a page before

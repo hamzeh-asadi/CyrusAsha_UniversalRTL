@@ -8,7 +8,7 @@
  *
  *   ۱. اجرای معمولی:      node src/gui/server.js        → ریشه = پوشه‌ی مخزن
  *   ۲. اجرای CLI پچر:     node src/patcher/patch-electron.js → همان بالا
- *   ۳. فایل اجرایی ویندوزی (CyrusAsha_UniversalRTL-1.0.0.exe):
+ *   ۳. فایل اجرایی ویندوزی (CyrusAsha_UniversalRTL-1.1.0.exe):
  *        کد داخل خود exe بسته‌بندی شده است، پس __dirname دیگر به سورس‌ها
  *        اشاره نمی‌کند. ریشه = پوشه‌ای که exe در آن قرار دارد.
  *

@@ -1,12 +1,12 @@
 @echo off
 setlocal
-title CyrusAsha_UniversalRTL-1.0.0 - Diagnostics
+title CyrusAsha_UniversalRTL-1.1.0 - Diagnostics
 chcp 65001 >nul
 pushd "%~dp0.." 2>nul
 
 echo.
 echo  ==========================================
-echo    CyrusAsha_UniversalRTL-1.0.0 - Diagnostics
+echo    CyrusAsha_UniversalRTL-1.1.0 - Diagnostics
 echo  ==========================================
 echo.
 echo  Project folder : %CD%

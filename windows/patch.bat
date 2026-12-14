@@ -1,13 +1,13 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title CyrusAsha_UniversalRTL-1.0.0 - Electron Patcher
+title CyrusAsha_UniversalRTL-1.1.0 - Electron Patcher
 pushd "%~dp0.."
 if errorlevel 1 goto :bad_dir
 
 echo.
 echo  ==========================================
-echo    CyrusAsha_UniversalRTL-1.0.0 - Electron Patcher
+echo    CyrusAsha_UniversalRTL-1.1.0 - Electron Patcher
 echo  ==========================================
 echo.
 

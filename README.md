@@ -1,11 +1,18 @@
-# CyrusAsha_UniversalRTL-1.0.0
+# CyrusAsha_UniversalRTL-1.1.0
 
-**نسخه / Version: `1.0.0`**  
+**نسخه / Version: `1.1.0`**  
 **زبان‌های رابط / UI languages: فارسی و English**
 
 ## فارسی
 
-`CyrusAsha_UniversalRTL-1.0.0` یک موتور سبک برای تشخیص جهت نوشتار در محیط‌های چت و ویرایشگرهای مبتنی بر Electron است. در حالت هوشمند، جهت هر بلوک متنی را از حروف آن تشخیص می‌دهد؛ متن فارسی، عربی و عبری راست‌چین می‌شود و کد، ترمینال و بخش‌های LTR دست‌نخورده می‌مانند. موتور جاوااسکریپت مستقل و بدون وابستگی خارجی است.
+`CyrusAsha_UniversalRTL-1.1.0` یک موتور سبک برای تشخیص جهت نوشتار در محیط‌های چت و ویرایشگرهای مبتنی بر Electron است. در حالت هوشمند، جهت هر بلوک متنی را از حروف آن تشخیص می‌دهد؛ متن فارسی، عربی و عبری راست‌چین می‌شود و کد، ترمینال و بخش‌های LTR دست‌نخورده می‌مانند. موتور جاوااسکریپت مستقل و بدون وابستگی خارجی است.
+
+### تغییرات نسخه‌ی 1.1.0
+
+- **شناسایی پویا و چنددرایوی Agentها:** اسکنر تازه (`src/patcher/scan.js`) اپ‌های Electron را از روی ساختارشان پیدا می‌کند، نه از روی نام؛ همه‌ی درایوهای ویندوز، فهرست نرم‌افزارهای نصب‌شده‌ی ویندوز، میان‌برهای Start Menu/Desktop و پوشه‌های کاربر بررسی می‌شوند. جزئیات در بخش «شناسایی پویا و چنددرایوی Agentها».
+- **پشتیبانی از اپ‌های unpacked:** برنامه‌هایی که به‌جای `app.asar` پوشه‌ی `resources/app` (یا `resources/app-<version>`) دارند هم پچ و unpatch می‌شوند.
+- **پنل کنترل:** نمایش خط «اسکن پویا روی N محل — درایوها: …»، نشان درایو روی هر کارت، نشان «بدون ASAR» برای اپ‌های unpacked، و کادر «افزودن مسیر» که پوشه‌ی والد یا ریشه‌ی درایو را هم می‌پذیرد.
+- **آزمون تازه:** `test/dynamic-scan.test.js` (اجرا با `npm run test:scan`) که اسکن چنددرایوی، دفتر ثبت، میان‌بر و اپ unpacked را پوشش می‌دهد.
 
 ### قابلیت‌ها
 
@@ -24,8 +31,8 @@
 
 ### نصب افزونه‌ی Chrome
 
-- بسته‌ی اصلی Chrome فایل packed زیر است: `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.crx`. اگر نسخه‌ی Chrome شما نصب CRX محلی را مجاز می‌کند، آن را از صفحه‌ی `chrome://extensions` نصب کنید. بعضی نسخه‌ها یا سیاست‌های سازمانی نصب CRX خارج از Chrome Web Store را مسدود می‌کنند؛ برای توزیع عمومی باید افزونه در فروشگاه منتشر شود.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.zip` بسته‌ی بارگذاری فروشگاه است و مستقیماً به‌عنوان پوشه نصب نمی‌شود. برای آزمون محلی، ZIP را استخراج و در `chrome://extensions` → **Load unpacked**، پوشه‌ی استخراج‌شده‌ای را انتخاب کنید که `manifest.json` مستقیماً داخل آن باشد.
+- بسته‌ی اصلی Chrome فایل packed زیر است: `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.crx`. اگر نسخه‌ی Chrome شما نصب CRX محلی را مجاز می‌کند، آن را از صفحه‌ی `chrome://extensions` نصب کنید. بعضی نسخه‌ها یا سیاست‌های سازمانی نصب CRX خارج از Chrome Web Store را مسدود می‌کنند؛ برای توزیع عمومی باید افزونه در فروشگاه منتشر شود.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.zip` بسته‌ی بارگذاری فروشگاه است و مستقیماً به‌عنوان پوشه نصب نمی‌شود. برای آزمون محلی، ZIP را استخراج و در `chrome://extensions` → **Load unpacked**، پوشه‌ی استخراج‌شده‌ای را انتخاب کنید که `manifest.json` مستقیماً داخل آن باشد.
 - برای ساخت پوشه‌ی توسعه از سورس، `npm run build:browser` اجرا و در **Load unpacked** مسیر `release/browser/chrome-unpacked` را انتخاب کنید. آرشیو کامل پروژه عمداً این پوشه‌ی unpacked را شامل نمی‌شود؛ بسته‌ی انتشار Chrome همچنان CRX packed است.
 - پوشه‌ی `browser-extension` (سورس) و پوشه‌ی والد `release/browser` فایل `manifest.json` در ریشه ندارند؛ انتخاب آن‌ها باعث خطای **Manifest file is missing or unreadable** می‌شود.
 - در Edge، **Pack extension** برای ساخت CRX است، نه نصب CRX موجود. اگر می‌خواهید بسته‌ی تازه بسازید، ریشه‌ی `release/browser/chrome-unpacked` را بدهید. برای حفظ شناسه‌ی CRX قبلی باید همان کلید PEM خصوصی را هم انتخاب کنید؛ بدون آن Edge کلید تازه و شناسه‌ی دیگری می‌سازد. CRX نسخه‌دار پروژه از پیش packed است و برای نصبش نیازی به Pack extension نیست.
@@ -65,13 +72,14 @@ npm start -- --no-open
 ```bash
 npm ci
 npm run test:all
+npm run test:scan
 npm run test:gui
 node test/gui-i18n.test.js
 node test/browser-demo.test.js
 npm run build
 ```
 
-آزمون‌های GUI و demo به مرورگر Playwright نیاز دارند؛ یک‌بار `npx playwright install chromium` اجرا کنید. در Linux، اگر کتابخانه‌ی سیستمی کم بود، `npx playwright install-deps chromium` را هم اجرا کنید.
+`npm run test:scan` همان آزمون شناسایی پویا (`test/dynamic-scan.test.js`) است و به Playwright نیاز ندارد. آزمون‌های GUI و demo به مرورگر Playwright نیاز دارند؛ یک‌بار `npx playwright install chromium` اجرا کنید. در Linux، اگر کتابخانه‌ی سیستمی کم بود، `npx playwright install-deps chromium` را هم اجرا کنید.
 
 `npm run build` خروجی‌های وب، VSIX، بسته‌های Chrome/Firefox و CRX3 محلی Chrome را می‌سازد. برای اعتبارسنجی افزونه‌ی Firefox:
 
@@ -83,10 +91,10 @@ npm run lint:firefox
 
 ### خروجی‌های مهم
 
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.crx` — افزونه‌ی Chrome به‌شکل **CRX3 بسته‌بندی‌شده**؛ کلید امضای محلی خارج از مخزن نگهداری می‌شود.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.zip` — ZIP افزونه برای بارگذاری در فروشگاه Chrome/Edge.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Firefox.xpi` — XPI محلی Firefox برای آزمون، بدون امضای AMO؛ نصب عادی از [صفحه‌ی رسمی Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/cyrusasha_universalrtl/).
-- `release/cyrusasha.universalrtl-1.0.0.vsix` — افزونه‌ی VS Code.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.crx` — افزونه‌ی Chrome به‌شکل **CRX3 بسته‌بندی‌شده**؛ کلید امضای محلی خارج از مخزن نگهداری می‌شود.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.zip` — ZIP افزونه برای بارگذاری در فروشگاه Chrome/Edge.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Firefox.xpi` — XPI محلی Firefox برای آزمون، بدون امضای AMO؛ نصب عادی از [صفحه‌ی رسمی Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/cyrusasha_universalrtl/).
+- `release/cyrusasha.universalrtl-1.1.0.vsix` — افزونه‌ی VS Code.
 - `release/rtl-universal.user.js` — userscript برای مدیران userscript سازگار.
 - `release/windows/` — خروجی Windows قابل‌حمل، در صورت اجرای `npm run build:win`.
 
@@ -145,7 +153,14 @@ RTL_UNIVERSAL_DRIVES="D:;E:" npm start
 
 ## English
 
-`CyrusAsha_UniversalRTL-1.0.0` is a small direction-detection engine for chat interfaces and Electron-based editors. Smart mode determines direction from the letters in each text block: Persian, Arabic, and Hebrew are aligned RTL, while code, terminals, and LTR regions remain intact. The JavaScript engine has no external runtime dependencies.
+`CyrusAsha_UniversalRTL-1.1.0` is a small direction-detection engine for chat interfaces and Electron-based editors. Smart mode determines direction from the letters in each text block: Persian, Arabic, and Hebrew are aligned RTL, while code, terminals, and LTR regions remain intact. The JavaScript engine has no external runtime dependencies.
+
+### What's new in 1.1.0
+
+- **Dynamic, multi-drive agent discovery:** the new scanner (`src/patcher/scan.js`) identifies Electron apps by structure, not name; every Windows drive, the installed-software registry, Start Menu/Desktop shortcuts, and per-user folders are scanned. See “Dynamic, multi-drive agent discovery” below.
+- **Unpacked app support:** apps that ship `resources/app` (or `resources/app-<version>`) instead of `app.asar` can be patched and unpatched too.
+- **Control Panel:** shows a “Dynamic scan across N locations — drives: …” line, a drive chip on each card, an **Unpacked** badge, and an **Add path** field that accepts a parent folder or drive root.
+- **New test:** `test/dynamic-scan.test.js` (run with `npm run test:scan`) covers multi-drive scanning, the registry, shortcuts, and unpacked apps.
 
 ### Features
 
@@ -164,8 +179,8 @@ The browser list is generated from `browser-extension/sites.json` and contains 2
 
 ### Install the Chrome extension
 
-- The packed Chrome release is `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.crx`. If your Chrome build permits local CRX installation, install it from `chrome://extensions`. Some Chrome versions and enterprise policies block CRXs distributed outside the Chrome Web Store; public distribution requires a store release.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.zip` is a store-upload package, not a folder to select directly. For local testing, extract it, open `chrome://extensions` → **Load unpacked**, and select the extracted folder with `manifest.json` directly inside it.
+- The packed Chrome release is `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.crx`. If your Chrome build permits local CRX installation, install it from `chrome://extensions`. Some Chrome versions and enterprise policies block CRXs distributed outside the Chrome Web Store; public distribution requires a store release.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.zip` is a store-upload package, not a folder to select directly. For local testing, extract it, open `chrome://extensions` → **Load unpacked**, and select the extracted folder with `manifest.json` directly inside it.
 - To generate a development folder from source, run `npm run build:browser`, then select `release/browser/chrome-unpacked` with **Load unpacked**. The full-project archive intentionally omits this unpacked folder; the Chrome release package remains a packed CRX.
 - The `browser-extension` source folder and the parent `release/browser` folder do not have a root-level `manifest.json`; selecting either causes **Manifest file is missing or unreadable**.
 - In Edge, **Pack extension** creates a CRX; it does not install an existing CRX. If you need to build a new package, use `release/browser/chrome-unpacked` as the root. To preserve an existing CRX ID, you must also provide its original private PEM key; without it, Edge creates a new key and a different ID. The versioned CRX in this project is already packed, so it does not need to be repacked before installation.
@@ -205,13 +220,14 @@ Run the self-contained demo with `npm run demo` and visit `http://localhost:8080
 ```bash
 npm ci
 npm run test:all
+npm run test:scan
 npm run test:gui
 node test/gui-i18n.test.js
 node test/browser-demo.test.js
 npm run build
 ```
 
-GUI and demo tests use a Playwright browser; install it once with `npx playwright install chromium`. On Linux, if system libraries are missing, also run `npx playwright install-deps chromium`.
+`npm run test:scan` is the dynamic-discovery test (`test/dynamic-scan.test.js`) and does not need Playwright. GUI and demo tests use a Playwright browser; install it once with `npx playwright install chromium`. On Linux, if system libraries are missing, also run `npx playwright install-deps chromium`.
 
 `npm run build` produces the web assets, VSIX, Chrome/Firefox packages, and a locally packed Chrome CRX3. To lint the Firefox extension:
 
@@ -223,10 +239,10 @@ Build the portable Windows package with `npm run build:win`. That build needs an
 
 ### Key artifacts
 
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.crx` — a **packed CRX3** Chrome extension; its local signing key is kept outside the repository.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Chrome.zip` — Chrome/Edge store-upload ZIP.
-- `release/browser/CyrusAsha_UniversalRTL-1.0.0-Firefox.xpi` — local Firefox test XPI, not AMO-signed; use the [official Firefox Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/cyrusasha_universalrtl/) for a normal install.
-- `release/cyrusasha.universalrtl-1.0.0.vsix` — VS Code extension package.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.crx` — a **packed CRX3** Chrome extension; its local signing key is kept outside the repository.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Chrome.zip` — Chrome/Edge store-upload ZIP.
+- `release/browser/CyrusAsha_UniversalRTL-1.1.0-Firefox.xpi` — local Firefox test XPI, not AMO-signed; use the [official Firefox Add-ons listing](https://addons.mozilla.org/en-US/firefox/addon/cyrusasha_universalrtl/) for a normal install.
+- `release/cyrusasha.universalrtl-1.1.0.vsix` — VS Code extension package.
 - `release/rtl-universal.user.js` — userscript for a compatible userscript manager.
 - `release/windows/` — portable Windows output, after running `npm run build:win`.
 

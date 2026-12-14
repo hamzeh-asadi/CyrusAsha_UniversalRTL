@@ -43,5 +43,5 @@ http.createServer((req, res) => {
     res.end(data);
   });
 }).listen(PORT, '0.0.0.0', () => {
-  console.log('CyrusAsha_UniversalRTL-1.0.0 demo → http://localhost:' + PORT);
+  console.log('CyrusAsha_UniversalRTL-1.1.0 demo → http://localhost:' + PORT);
 });
