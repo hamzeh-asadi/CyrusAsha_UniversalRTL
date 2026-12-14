@@ -22,6 +22,7 @@ const path = require('path');
 const readline = require('readline');
 const crypto = require('crypto');
 const asar = require('./asar');
+const scanner = require('./scan');
 const { findAsset } = require('../shared/paths');
 
 /* مسیر موتور را «قابل‌حمل» پیدا می‌کنیم: در مخزن کنار همین فایل است،
@@ -393,7 +394,7 @@ function isFile(p) { try { return fs.statSync(p).isFile(); } catch (e) { return 
  * ========================================================================== */
 function manifestInfo(asarPath) {
   const m = asar.readManifest(asarPath);
-  if (!m) return { name: null, version: null };
+  if (!m) return { name: null, version: null, main: null };
   return {
     name: m.productName || m.name || null,
     version: m.version || null,
@@ -401,223 +402,134 @@ function manifestInfo(asarPath) {
   };
 }
 
-function candidateFromAppRoot(appRoot, asarPath, launcher) {
-  const info = manifestInfo(asarPath);
-  return {
-    appRoot,
-    asar: asarPath,
-    launcher: launcher || null,
-    name: info.name || path.basename(appRoot),
-    version: info.version,
-    main: info.main
-  };
-}
-
-/* جستجوی اپ‌ها در ویندوز.
- * منطق: در هر پوشه‌ی پایه، پوشه‌های سطح-اول و سطح-دوم را بررسی می‌کنیم
- * (چون بعضی برنامه‌ها مستقیم‌اند و بعضی داخل پوشه‌ی سازنده نصب می‌شوند).
- * با Set از تکرار جلوگیری می‌کنیم. */
-function findWindowsApps() {
-  const out = [];
-  const localAppData = process.env.LOCALAPPDATA;
-  const bases = [
-    localAppData ? path.join(localAppData, 'Programs') : null,
-    localAppData,
-    process.env.ProgramFiles,
-    process.env['ProgramFiles(x86)'],
-    process.env.ProgramW6432
-  ].filter(Boolean);
-
-  const seen = new Set();
-  const push = (appRoot, exe) => {
-    const asarPath = path.join(appRoot, 'resources', 'app.asar');
-    if (!isFile(asarPath)) return;
-    const key = path.resolve(asarPath).toLowerCase();
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(candidateFromAppRoot(appRoot, asarPath, exe));
-  };
-
-  for (const base of bases) {
-    if (!isDir(base)) continue;
-    if (isFile(path.join(base, 'resources', 'app.asar'))) push(base, null);
-    let entries = [];
-    try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch (e) { continue; }
-    for (const ent of entries) {
-      if (!ent.isDirectory()) continue;
-      const dir = path.join(base, ent.name);
-      const exe = ['', 'x64', 'arm64'].map((s) => dir + (s ? '\\' + s : '') + '\\' + ent.name + '.exe').find(isFile);
-      push(dir, exe || null);
-      // One level deeper (e.g. %LOCALAPPDATA%\Programs\SomeApp)
-      let children = [];
-      try { children = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
-      for (const child of children) {
-        if (!child.isDirectory()) continue;
-        const childDir = path.join(dir, child.name);
-        if (isFile(path.join(childDir, 'resources', 'app.asar'))) {
-          let exe2 = null;
-          try {
-            const exes = fs.readdirSync(childDir).filter((f) => /\.exe$/i.test(f));
-            exe2 = exes.length ? path.join(childDir, exes[0]) : null;
-          } catch (e) { /* ignore */ }
-          push(childDir, exe2);
-        }
-      }
-    }
-  }
-  return out;
-}
-
-/* در مک، هر برنامه یک بسته‌ی .app است و asar در Contents/Resources قرار دارد. */
-function findMacApps() {
-  const out = [];
-  const bases = ['/Applications', path.join(os.homedir(), 'Applications')];
-  const seen = new Set();
-  for (const base of bases) {
-    if (!isDir(base)) continue;
-    let entries = [];
-    try { entries = fs.readdirSync(base); } catch (e) { continue; }
-    for (const name of entries) {
-      if (!/\.app$/i.test(name)) continue;
-      const appRoot = path.join(base, name);
-      const asarPath = path.join(appRoot, 'Contents', 'Resources', 'app.asar');
-      if (!isFile(asarPath)) continue;
-      const key = path.resolve(asarPath);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.push(candidateFromAppRoot(appRoot, asarPath, path.join(appRoot, 'Contents', 'MacOS', name.replace(/\.app$/i, ''))));
-    }
-  }
-  return out;
-}
-
-/* در لینوکس، AppImageها و بسته‌های deb/rpm معمولاً در /opt یا /usr/lib نصب می‌شوند.
- * حالت snap هم بررسی می‌شود. */
-function findLinuxApps() {
-  const out = [];
-  const seen = new Set();
-  const roots = ['/opt', '/usr/lib', '/usr/share', path.join(os.homedir(), '.local/share')];
-  const push = (appRoot) => {
-    const asarPath = path.join(appRoot, 'resources', 'app.asar');
-    if (!isFile(asarPath)) return;
-    const key = path.resolve(asarPath);
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push(candidateFromAppRoot(appRoot, asarPath, null));
-  };
-  const scanBase = (base) => {
-    if (!isDir(base)) return;
-    if (isFile(path.join(base, 'resources', 'app.asar'))) push(base);
-    let entries = [];
-    try { entries = fs.readdirSync(base, { withFileTypes: true }); } catch (e) { return; }
-    for (const ent of entries) {
-      if (!ent.isDirectory()) continue;
-      const dir = path.join(base, ent.name);
-      if (isFile(path.join(dir, 'resources', 'app.asar'))) push(dir);
-      let children = [];
-      try { children = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
-      for (const child of children) {
-        if (child.isDirectory() && isFile(path.join(dir, child.name, 'resources', 'app.asar'))) {
-          push(path.join(dir, child.name));
-        }
-      }
-    }
-  };
-  roots.forEach(scanBase);
-  try {
-    const snaps = fs.readdirSync('/snap');
-    for (const s of snaps) {
-      const p = path.join('/snap', s, 'current');
-      if (isDir(p)) scanBase(p);
-    }
-  } catch (e) { /* no snap */ }
-  return out;
-}
-
-/* پوشه‌های اضافی که کاربر (یا تست) از طریق متغیر محیطی معرفی می‌کند.
- * قالب: مسیرها با نقطه‌ویرگول (ویندوز) یا دونقطه (لینوکس/مک) جدا می‌شوند
- * — همان جداکننده‌ی استاندارد سیستم‌عامل (path.delimiter). */
+/* ============================================================================
+ * تشخیص پویا — از src/patcher/scan.js
+ * ----------------------------------------------------------------------------
+ * منطق قدیمی (گشتن فقط LOCALAPPDATA و Program Files درایو C) حذف شد و به
+ * scanner منتقل شد. scanner همه‌ی درایوها، فهرست نرم‌افزارهای نصب‌شده (دفتر
+ * ثبت و میان‌برهای Start Menu/Desktop ویندوز)، پوشه‌های شخصی کاربر و مسیرهای
+ * داده‌شده را می‌گردد و اپ را از «ساختار» (resources/app.asar یا resources/app)
+ * می‌شناسد — نه از نامش. بنابراین Agentهای تازه (Perch، WorkBuddy، …) که روی
+ * درایو D یا E نصب شده‌اند هم بدون تنظیم دستی پیدا می‌شوند.
+ *
+ * توجه: RTL_UNIVERSAL_SCAN_ROOTS / RTL_UNIVERSAL_SCAN_DIRS و
+ * RTL_UNIVERSAL_DISABLE_DEFAULT_SCAN مثل قبل پشتیبانی می‌شوند.
+ * ========================================================================== */
 function extraScanRoots() {
   const raw = process.env.RTL_UNIVERSAL_SCAN_ROOTS || process.env.RTL_UNIVERSAL_SCAN_DIRS || '';
   return raw.split(path.delimiter).map((s) => s.trim()).filter(Boolean);
 }
 
-/* یک پوشه را می‌گردد و ساختار <app>/resources/app.asar را پیدا می‌کند.
- * عمق ۲ سطح: خودِ پوشه و زیرپوشه‌هایش. */
-function scanForApps(root) {
-  const out = [];
-  if (!isDir(root)) return out;
-  const push = (dir) => {
-    const asarPath = path.join(dir, 'resources', 'app.asar');
-    if (isFile(asarPath)) {
-      let launcher = null;
-      try {
-        const exes = fs.readdirSync(dir).filter((f) => /\.exe$/i.test(f));
-        if (exes.length) launcher = path.join(dir, exes[0]);
-      } catch (e) { /* ignore */ }
-      out.push(candidateFromAppRoot(dir, asarPath, launcher));
-    }
-  };
-  push(root);
-  let level1 = [];
-  try { level1 = fs.readdirSync(root, { withFileTypes: true }); } catch (e) { return out; }
-  for (const a of level1) {
-    if (!a.isDirectory()) continue;
-    const dir1 = path.join(root, a.name);
-    push(dir1);
-    let level2 = [];
-    try { level2 = fs.readdirSync(dir1, { withFileTypes: true }); } catch (e) { continue; }
-    for (const b of level2) {
-      if (b.isDirectory()) push(path.join(dir1, b.name));
-    }
-  }
-  return out;
+function detectApps(options) {
+  const opts = Object.assign({}, options || {});
+  const extra = extraScanRoots();
+  const roots = Array.isArray(opts.roots) ? opts.roots.slice() : [];
+  for (const r of extra) if (r && !roots.includes(r)) roots.push(r);
+  return scanner.detectApps(Object.assign({}, opts, { roots }));
 }
 
-function detectApps() {
-  const platform = process.platform;
-  // Tests and portable tools can restrict discovery to RTL_UNIVERSAL_SCAN_DIRS.
-  // Without this, a patch-all test on a real machine would modify the user's
-  // installed apps that happen to be Electron applications.
-  const onlyCustom = process.env.RTL_UNIVERSAL_DISABLE_DEFAULT_SCAN === '1';
-  let list = onlyCustom ? [] : platform === 'win32' ? findWindowsApps() : platform === 'darwin' ? findMacApps() : findLinuxApps();
+function detectAppsAsync(options) {
+  return scanner.detectAppsAsync(Object.assign({}, options || {}, { roots: (options && options.roots) || extraScanRoots() }));
+}
 
-  // مسیرهای اضافی (نصب‌های غیرمعمول، حالت portable، یا تست خودکار)
-  for (const extra of extraScanRoots()) {
-    for (const found of scanForApps(extra)) {
-      if (!list.some((c) => path.resolve(c.asar) === path.resolve(found.asar))) list.push(found);
+/* یک برنامه‌ی unpacked (resources/app یا resources/app-<version>) که app.asar
+ * ندارد. آرگومان می‌تواند پوشه‌ی resources یا خودِ پوشه‌ی app باشد. */
+function findUnpackedAppDir(input) {
+  const base = path.resolve(String(input));
+  if (!isDir(base)) return null;
+  // ورودی خودش پوشه‌ی app است؟
+  if (isFile(path.join(base, 'package.json'))) {
+    const lower = path.basename(base).toLowerCase();
+    const parentLower = path.basename(path.dirname(base)).toLowerCase();
+    if (parentLower === 'resources' || /^app(-\d[\d.]*)?$/.test(lower)) {
+      return {
+        kind: 'unpacked', asar: null, appDir: base,
+        resourcesDir: parentLower === 'resources' ? path.dirname(base) : path.dirname(base),
+        appRoot: path.dirname(path.dirname(base))
+      };
     }
   }
+  // ورودی پوشه‌ی resources است؟
+  const resourcesDir = path.basename(base).toLowerCase() === 'resources'
+    ? base
+    : (isDir(path.join(base, 'resources')) ? path.join(base, 'resources') : null);
+  if (!resourcesDir) return null;
+  const direct = path.join(resourcesDir, 'app');
+  if (isFile(path.join(direct, 'package.json'))) {
+    return {
+      kind: 'unpacked', asar: null, appDir: direct, resourcesDir,
+      appRoot: path.resolve(resourcesDir, '..')
+    };
+  }
+  let entries = [];
+  try { entries = fs.readdirSync(resourcesDir, { withFileTypes: true }); } catch (e) { entries = []; }
+  const versions = entries
+    .filter((e) => e.isDirectory() && /^app-\d/i.test(e.name) && isFile(path.join(resourcesDir, e.name, 'package.json')))
+    .map((e) => e.name)
+    .sort((a, b) => String(b).localeCompare(String(a), undefined, { numeric: true }));
+  if (versions.length) {
+    return {
+      kind: 'unpacked', asar: null, appDir: path.join(resourcesDir, versions[0]), resourcesDir,
+      appRoot: path.resolve(resourcesDir, '..')
+    };
+  }
+  return null;
+}
 
-  list.sort((a, b) => String(a.name).localeCompare(String(b.name)));
-  return list;
+/* مسیر resources یک برنامه (در هر ساختاری) را به هدف پچ تبدیل می‌کند. */
+function resolveResourcesDir(resourcesDir, appRoot) {
+  if (!isDir(resourcesDir)) return null;
+  const asarPath = path.join(resourcesDir, 'app.asar');
+  if (isFile(asarPath)) {
+    return {
+      kind: 'asar', asar: asarPath, appDir: null, resourcesDir,
+      appRoot: appRoot || path.resolve(resourcesDir, '..')
+    };
+  }
+  // پوشه‌ی unpacked فقط وقتی معتبر است که واقعاً «resources» نام داشته باشد؛
+  // وگرنه هر پوشه‌ی توسعه‌ای که داخلش app/package.json دارد اشتباهاً اپ شناخته می‌شود.
+  if (path.basename(resourcesDir).toLowerCase() !== 'resources') return null;
+  return findUnpackedAppDir(resourcesDir);
 }
 
 /* ورودی کاربر می‌تواند سه چیز باشد: فایل exe، پوشه‌ی نصب، یا خود app.asar.
  * این تابع همه را به یک مسیر قطعی app.asar تبدیل می‌کند. */
 function resolveTarget(inputPath) {
   let p = path.resolve(inputPath);
-  if (isFile(p) && path.basename(p).toLowerCase() === 'app.asar') return { asar: p, appRoot: path.dirname(path.dirname(p)) };
+  if (isFile(p) && path.basename(p).toLowerCase() === 'app.asar') {
+    return { kind: 'asar', asar: p, appDir: null, resourcesDir: path.dirname(p), appRoot: path.dirname(path.dirname(p)) };
+  }
   if (isDirectorySafe(p)) {
-    // Directory input: app root, resources dir, or .app bundle on macOS
-    const tries = [
-      path.join(p, 'resources', 'app.asar'),
-      path.join(p, 'app.asar'),
-      path.join(p, 'Contents', 'Resources', 'app.asar'),
-      path.join(p, 'resources', 'app', 'app.asar')
-    ];
-    for (const t of tries) if (isFile(t)) return { asar: t, appRoot: p };
+    // ورودی می‌تواند appRoot، پوشه‌ی resources، پوشه‌ی resources/app یا بسته‌ی .app مک باشد.
+    const candidates = [];
+    if (isDir(path.join(p, 'resources'))) candidates.push([path.join(p, 'resources'), p]);
+    if (path.basename(p).toLowerCase() === 'resources') candidates.push([p, path.resolve(p, '..')]);
+    if (isDir(path.join(p, 'Contents', 'Resources'))) candidates.push([path.join(p, 'Contents', 'Resources'), p]);
+    candidates.push([p, path.resolve(p, '..')]);
+    for (const [resDir, appRoot] of candidates) {
+      const found = resolveResourcesDir(resDir, appRoot);
+      if (found) return found;
+    }
+    // شاید مسیر مستقیم یک app.asar داخل پوشه باشد (مثل .../resources/app.asar که پوشه نیست)
+    for (const t of [path.join(p, 'app.asar'), path.join(p, 'resources', 'app.asar'), path.join(p, 'Contents', 'Resources', 'app.asar')]) {
+      if (isFile(t)) {
+        return { kind: 'asar', asar: t, appDir: null, resourcesDir: path.dirname(t), appRoot: p };
+      }
+    }
     return null;
   }
-  // Executable input: look for resources/app.asar near it
+  // Executable input: look for resources/app.asar or resources/app near it
   if (isFile(p)) {
     const dir = path.dirname(p);
     const tries = [
-      path.join(dir, 'resources', 'app.asar'),
-      path.join(dir, '..', 'Resources', 'app.asar'),
-      path.join(dir, '..', '..', 'Resources', 'app.asar')
+      [path.join(dir, 'resources'), dir],
+      [path.resolve(dir, '..', 'Resources'), path.resolve(dir, '..', '..')],
+      [path.resolve(dir, '..', '..', 'Resources'), path.resolve(dir, '..', '..', '..')]
     ];
-    for (const t of tries) if (isFile(t)) return { asar: path.resolve(t), appRoot: path.resolve(path.join(dir, '..')) };
+    for (const [resDir, appRoot] of tries) {
+      const found = resolveResourcesDir(resDir, appRoot);
+      if (found) return found;
+    }
   }
   return null;
 }
@@ -664,17 +576,30 @@ function walkScripts(root) {
 const MAIN_HINT_RE = /require\(\s*['"]electron['"]\s*\)|from\s+['"]electron['"]/;
 const STRONG_HINT_RE = /BrowserWindow|\bapp\.(whenReady|on|quit|requestSingleInstanceLock|dock)\b|whenReady\(\s*\)/;
 
-function findTargetScripts(workDir, manifestMain, allowUnverified) {
+function findTargetScripts(workDir, manifestMain, allowUnverified, allowMarked) {
   const files = walkScripts(workDir).filter((f) =>
     f.rel !== HOOK_FILE && f.rel !== LEGACY_HOOK_FILE && f.rel !== ENGINE_FILE &&
-    !/preload/i.test(path.basename(f.full))
+    !/preload/i.test(path.basename(f.full)) &&
+    !/\.rtl-backup$/i.test(path.basename(f.full))
   );
   const strong = [];
   const weak = [];
   for (const f of files) {
     let content = '';
     try { content = fs.readFileSync(f.full, 'utf8'); } catch (e) { continue; }
-    if (content.includes(MARKER)) continue;
+    if (content.includes(MARKER)) {
+      // فایل از قبل پچ شده: در asar این هرگز رخ نمی‌دهد (از بکاپ اصلی
+      // می‌خوانیم)، ولی در اپ unpacked ممکن است هُک از پچ قبلی در فایل
+      // مانده باشد. محتوای اصلی از .rtl-backup خوانده می‌شود، پس فایلِ
+      // نشان‌دار هم یک اسکریپت هدف معتبر است.
+      const backup = f.full + BACKUP_SUFFIX;
+      if (!allowMarked) continue;
+      if (isFile(backup)) {
+        try { content = fs.readFileSync(backup, 'utf8'); } catch (e) { content = ''; }
+      } else {
+        content = stripHook(content);
+      }
+    }
     if (!MAIN_HINT_RE.test(content)) continue;
     (STRONG_HINT_RE.test(content) ? strong : weak).push(f);
   }
@@ -719,9 +644,33 @@ function stripHook(content) {
 /* ------------------------------------------------------------------ *
  * Patch / unpatch
  * ------------------------------------------------------------------ */
-function isPatched(asarPath) {
+/*
+ * «هدف» (target) یکی از این دو شکل است:
+ *   asar     → { kind:'asar', asar:'…/resources/app.asar', resourcesDir, appRoot }
+ *   unpacked → { kind:'unpacked', asar:null, appDir:'…/resources/app', resourcesDir, appRoot }
+ *
+ * پشتیبانی از unpacked مهم است چون بعضی بیلدهای Electron (حالت توسعه یا
+ * توزیع‌های خاص) به‌جای app.asar پوشه‌ی resources/app را دارند و اگر فقط
+ * asar را بشناسیم آن‌ها از فهرست جا می‌افتند.
+ */
+
+/* آیا این مسیر (یا هدف) پچ شده است؟ می‌تواند asarPath، پوشه‌ی resources،
+ * پوشه‌ی app یا شیء target باشد. */
+function isPatched(targetOrPath) {
   try {
-    const { header } = asar.readHeader(asarPath);
+    if (targetOrPath && typeof targetOrPath === 'object' && targetOrPath.kind) {
+      if (targetOrPath.kind === 'unpacked') {
+        return !!targetOrPath.appDir && isFile(path.join(targetOrPath.appDir, ENGINE_FILE));
+      }
+      return isPatched(targetOrPath.asar);
+    }
+    const p = String(targetOrPath || '');
+    if (isDir(p)) {
+      const t = resolveTarget(p);
+      if (t && t.kind === 'unpacked') return isPatched(t);
+      return false;
+    }
+    const { header } = asar.readHeader(p);
     return !!(header.files && header.files[ENGINE_FILE]);
   } catch (e) {
     return false;
@@ -757,12 +706,31 @@ function readAsarEntry(asarPath, relPath) {
   }
 }
 
+/* یک ورودی کوچک از هدف را می‌خواند — چه asar باشد چه پوشه‌ی unpacked. */
+function readTargetEntry(target, relPath) {
+  if (target && target.kind === 'unpacked') {
+    try { return fs.readFileSync(path.join(target.appDir, relPath)); }
+    catch (e) { return null; }
+  }
+  const asarPath = target && target.asar ? target.asar : String(target || '');
+  try { return readAsarEntry(asarPath, relPath); } catch (e) { return null; }
+}
+
 /* A green "patched" badge only means runtime files exist. Compare both the
  * engine and hook bytes so a newly shipped build can flag either one as stale. */
-function isPatchCurrent(asarPath) {
+function isPatchCurrent(targetOrPath) {
   try {
-    const embeddedEngine = readAsarEntry(asarPath, ENGINE_FILE);
-    const embeddedHook = readAsarEntry(asarPath, HOOK_FILE);
+    // ورودی می‌تواند شیء target، مسیر app.asar، یا مسیر پوشه (resources/app) باشد.
+    let target;
+    if (targetOrPath && typeof targetOrPath === 'object' && targetOrPath.kind) {
+      target = targetOrPath;
+    } else if (typeof targetOrPath === 'string' && /\.asar$/i.test(targetOrPath)) {
+      target = { kind: 'asar', asar: targetOrPath };
+    } else {
+      target = resolveTarget(String(targetOrPath || '')) || { kind: 'unpacked', appDir: String(targetOrPath || '') };
+    }
+    const embeddedEngine = readTargetEntry(target, ENGINE_FILE);
+    const embeddedHook = readTargetEntry(target, HOOK_FILE);
     if (!embeddedEngine || !embeddedHook) return false;
     return embeddedEngine.equals(fs.readFileSync(ENGINE_PATH)) &&
       embeddedHook.equals(Buffer.from(HOOK_SOURCE, 'utf8'));
@@ -771,11 +739,119 @@ function isPatchCurrent(asarPath) {
   }
 }
 
+/* ساخت فایل‌های runtime (موتور، هُک، کانفیگ، CSS) داخل یک پوشه‌ی کاری.
+ * مشترک بین asar و unpacked. */
+function writeRuntimeFiles(workDir, options) {
+  try { fs.rmSync(path.join(workDir, LEGACY_HOOK_FILE), { force: true }); } catch (e) { /* ignore */ }
+  fs.copyFileSync(ENGINE_PATH, path.join(workDir, ENGINE_FILE));
+  fs.writeFileSync(path.join(workDir, HOOK_FILE), HOOK_SOURCE, 'utf8');
+  const config = {
+    mode: options.mode === 'rtl' ? 'rtl' : options.mode === 'ltr' ? 'ltr' : 'smart',
+    inputs: true,
+    monacoChatInput: true,
+    ...(options.config && typeof options.config === 'object' ? options.config : {})
+  };
+  fs.writeFileSync(path.join(workDir, CONFIG_FILE), JSON.stringify(config, null, 2), 'utf8');
+  const css = options.cssFile && isFile(options.cssFile) ? fs.readFileSync(options.cssFile, 'utf8') : (options.css || '');
+  if (css) fs.writeFileSync(path.join(workDir, CSS_FILE), css, 'utf8');
+}
+
+/* پچ اپ unpacked (پوشه‌ی resources/app): فایل‌ها مستقیم داخل پوشه نوشته
+ * می‌شوند. از هر فایل main که هُک می‌خورد یک نسخه‌ی پشتیبان
+ * <file>.rtl-backup ساخته می‌شود تا unpatch بتواند دقیقاً برگرداند. */
+function patchUnpackedApp(target, options) {
+  options = options || {};
+  const appDir = target.appDir;
+  const plan = {
+    app: path.basename(target.appRoot),
+    version: null,
+    asarPath: null,
+    appDir,
+    kind: 'unpacked',
+    backupPath: null,
+    scriptFiles: []
+  };
+  try {
+    const pkg = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8'));
+    plan.app = pkg.productName || pkg.name || plan.app;
+    plan.version = pkg.version || null;
+  } catch (e) { /* نام از package.json در دسترس نیست */ }
+  if (!fs.existsSync(ENGINE_PATH)) {
+    return { ok: false, error: 'فایل موتور RTL پیدا نشد: ' + ENGINE_PATH, errorEn: 'RTL engine file not found: ' + ENGINE_PATH };
+  }
+  try {
+    const manifest = (() => {
+      try { return JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')); }
+      catch (e) { return {}; }
+    })();
+    // allowMarked=true: برای اپ unpacked، خود فایل‌ها در جایشان هستند و ممکن
+    // است از پچ قبلی مارکر داشته باشند؛ محتوای اصلی از .rtl-backup خوانده
+    // می‌شود، پس باید همچنان به‌عنوان اسکریپت هدف شناسایی شوند.
+    const scripts = findTargetScripts(appDir, manifest.main, !!options.force, true);
+    if (!scripts.length) {
+      return {
+        ok: false,
+        error: 'این برنامه شواهد Electron (require("electron") در main-process) ندارد یا ساختارش غیرمعمول است. ' +
+          'اگر مطمئنی اپ Electron است، با --force دوباره امتحان کن؛ در غیر این صورت از روش افزونه/یوزراسکریپت استفاده کن.',
+        errorEn: 'This app shows no Electron evidence (require("electron") in its main process) or has an unusual layout. ' +
+          'If you are sure it is an Electron app, retry with --force; otherwise use the extension/userscript route.'
+      };
+    }
+    plan.scriptFiles = scripts.map((s) => s.rel);
+    if (options.dryRun) {
+      return { ok: true, dryRun: true, plan };
+    }
+    writeRuntimeFiles(appDir, options);
+    for (const s of scripts) {
+      // اگر بکاپ قبلی هست، از همان شروع کن تا هُک دوبار درج نشود.
+      const backup = s.full + BACKUP_SUFFIX;
+      if (!isFile(backup)) fs.copyFileSync(s.full, backup);
+      const content = fs.readFileSync(backup, 'utf8');
+      fs.writeFileSync(s.full, insertHook(content), 'utf8');
+    }
+    fs.writeFileSync(path.join(appDir, INJECTED_FILE), JSON.stringify({
+      scripts: plan.scriptFiles, patchedAt: new Date().toISOString(), kind: 'unpacked'
+    }, null, 2), 'utf8');
+    return { ok: true, plan, backupCreated: true };
+  } catch (e) {
+    const friendly = friendlyFsError(e);
+    return { ok: false, error: friendly.error, errorEn: friendly.errorEn };
+  }
+}
+
+/* بازگردانی اپ unpacked. */
+function unpatchUnpackedApp(target) {
+  const appDir = target.appDir;
+  try {
+    const patched = isPatched({ kind: 'unpacked', appDir });
+    if (!patched) {
+      const hasBackups = walkScripts(appDir).some((s) => isFile(s.full + BACKUP_SUFFIX));
+      if (!hasBackups) return { ok: true, mode: 'clean', asarPath: appDir, message: 'این برنامه پچ نشده است.' };
+    }
+    for (const name of [HOOK_FILE, LEGACY_HOOK_FILE, ENGINE_FILE, CONFIG_FILE, CSS_FILE, INJECTED_FILE]) {
+      try { fs.rmSync(path.join(appDir, name), { force: true }); } catch (e) { /* ignore */ }
+    }
+    for (const s of walkScripts(appDir)) {
+      const backup = s.full + BACKUP_SUFFIX;
+      if (isFile(backup)) {
+        try { fs.copyFileSync(backup, s.full); fs.rmSync(backup, { force: true }); } catch (e) { /* ignore */ }
+        continue;
+      }
+      const content = fs.readFileSync(s.full, 'utf8');
+      if (content.includes(MARKER)) fs.writeFileSync(s.full, stripHook(content), 'utf8');
+    }
+    return { ok: true, mode: 'restore', asarPath: appDir };
+  } catch (e) {
+    const friendly = friendlyFsError(e);
+    return { ok: false, error: 'خطا هنگام حذف پچ: ' + friendly.error, errorEn: 'Error while unpatching: ' + friendly.errorEn };
+  }
+}
+
 /* ============================================================================
  * patchApp — عملیات اصلی پچ
  * ----------------------------------------------------------------------------
  * مراحل دقیق:
- *   ۱. پیدا کردن app.asar
+ *   ۱. پیدا کردن هدف (resources/app.asar یا resources/app)
  *   ۲. اگر بکاپ قبلی موجود است، از بکاپ شروع کن (پچ روی پچ انباشته نشود)
  *   ۳. باز کردن asar در یک پوشه‌ی موقت
  *   ۴. پیدا کردن فایل main process و بررسی اینکه واقعاً Electron است
@@ -791,10 +867,12 @@ function patchApp(inputPath, options) {
   if (!target) {
     return {
       ok: false,
-      error: 'برنامه پیدا نشد. مسیر exe یا پوشه‌ی نصب را بررسی کن.\n(no app.asar found near: ' + inputPath + ')',
-      errorEn: 'App not found. Check the exe path or the install folder.\n(no app.asar found near: ' + inputPath + ')'
+      error: 'برنامه پیدا نشد. مسیر exe یا پوشه‌ی نصب را بررسی کن.\n(no app.asar or resources/app found near: ' + inputPath + ')',
+      errorEn: 'App not found. Check the exe path or the install folder.\n(no app.asar or resources/app found near: ' + inputPath + ')'
     };
   }
+  if (target.kind === 'unpacked') return patchUnpackedApp(target, options);
+
   const asarPath = target.asar;
   const backupPath = asarPath + BACKUP_SUFFIX;
 
@@ -811,6 +889,7 @@ function patchApp(inputPath, options) {
     version: info.version,
     asarPath,
     backupPath,
+    kind: 'asar',
     scriptFiles: []
   };
 
@@ -846,20 +925,7 @@ function patchApp(inputPath, options) {
     }
 
     // 1) Runtime files inside the asar
-    // A previous patch used rtl-universal.js. Remove it before writing the .cjs
-    // hook so an ESM-typed app cannot keep failing on the old extension.
-    try { fs.rmSync(path.join(workDir, LEGACY_HOOK_FILE), { force: true }); } catch (e) { /* ignore */ }
-    fs.copyFileSync(ENGINE_PATH, path.join(workDir, ENGINE_FILE));
-    fs.writeFileSync(path.join(workDir, HOOK_FILE), HOOK_SOURCE, 'utf8');
-    const config = {
-      mode: options.mode === 'rtl' ? 'rtl' : options.mode === 'ltr' ? 'ltr' : 'smart',
-      inputs: true,
-      monacoChatInput: true,
-      ...(options.config && typeof options.config === 'object' ? options.config : {})
-    };
-    fs.writeFileSync(path.join(workDir, CONFIG_FILE), JSON.stringify(config, null, 2), 'utf8');
-    const css = options.cssFile && isFile(options.cssFile) ? fs.readFileSync(options.cssFile, 'utf8') : (options.css || '');
-    if (css) fs.writeFileSync(path.join(workDir, CSS_FILE), css, 'utf8');
+    writeRuntimeFiles(workDir, options);
 
     // 2) Hook injections
     for (const s of scripts) {
@@ -932,6 +998,7 @@ function patchApp(inputPath, options) {
 function unpatchApp(inputPath) {
   const target = resolveTarget(inputPath);
   if (!target) return { ok: false, error: 'برنامه پیدا نشد: ' + inputPath, errorEn: 'App not found: ' + inputPath };
+  if (target.kind === 'unpacked') return unpatchUnpackedApp(target);
   const asarPath = target.asar;
   const backupPath = asarPath + BACKUP_SUFFIX;
 
@@ -1006,7 +1073,8 @@ CyrusAsha_UniversalRTL-1.0.0 — پچر راست‌چین هوشمند برای 
   node patch-electron.js [گزینه‌ها]
 
 گزینه‌ها:
-  --list                فهرست اپ‌های Electron نصب‌شده
+  --list                فهرست اپ‌های Electron نصب‌شده (پویا: همه‌ی درایوها و
+                        فهرست نرم‌افزارهای نصب‌شده؛ حتی روی D: و E:)
   --app <path>          مسیر exe یا پوشه نصب برنامه
   --name <text>         انتخاب برنامه با جستجوی نام (مثلاً hermes)
   --status              بررسی وضعیت پچ
@@ -1025,14 +1093,22 @@ CyrusAsha_UniversalRTL-1.0.0 — پچر راست‌چین هوشمند برای 
 
 نکته: قبل از پچ، برنامه را کاملاً ببند. یک بکاپ خودکار
 app.asar.rtl-backup ساخته می‌شود و --unpatch آن را برمی‌گرداند.
+
+اسکن پویا به‌صورت پیش‌فرض همه‌ی درایوهای ویندوز، دفاتر ثبت نصب، میان‌برهای
+Start Menu/Desktop و پوشه‌های شخصی را می‌گردد؛ نیازی به فهرست اسم Agentها نیست.
+اگر برنامه‌ای در مسیر خاصی است: RTL_UNIVERSAL_SCAN_ROOTS="D:\\Apps" یا
+RTL_UNIVERSAL_DRIVES="D:;E:" (جداکننده‌ی مسیر سیستم‌عامل) تنظیم کن.
 `);
 }
 
 function formatCandidate(c, i) {
   const version = c.version ? ' v' + c.version : '';
-  const patched = !isPatched(c.asar) ? '' : isPatchCurrent(c.asar) ? '  [پچ‌شده]' : '  [نیازمند به‌روزرسانی]';
+  const target = c.kind === 'unpacked' ? { kind: 'unpacked', appDir: c.appDir } : c.asar;
+  const patched = !isPatched(target) ? '' : isPatchCurrent(target) ? '  [پچ‌شده]' : '  [نیازمند به‌روزرسانی]';
+  const where = c.kind === 'unpacked' ? (c.appDir || c.appRoot) : c.asar;
+  const kind = c.kind === 'unpacked' ? '  [unpacked]' : '';
   const exe = c.launcher ? '\n      ' + c.launcher : '';
-  return '  ' + String(i + 1).padStart(2) + '. ' + c.name + version + patched + '\n      ' + c.asar + exe;
+  return '  ' + String(i + 1).padStart(2) + '. ' + c.name + version + patched + kind + '\n      ' + where + exe;
 }
 
 /* نقطه‌ی شروع برنامه‌ی خط فرمان.
@@ -1049,13 +1125,14 @@ async function main() {
     if (!args.app && args._[0]) args.app = args._[0];
     const target = args.app ? resolveTarget(args.app) : null;
     if (!target) { console.error('مسیر برنامه مشخص نشد. از --app استفاده کن.'); process.exitCode = 2; return; }
-    const patched = isPatched(target.asar);
-    const current = patched && isPatchCurrent(target.asar);
+    const where = target.kind === 'unpacked' ? target.appDir : target.asar;
+    const patched = isPatched(target);
+    const current = patched && isPatchCurrent(target);
     out(!patched
-      ? '⚪ این برنامه پچ نشده است: ' + target.asar
+      ? '⚪ این برنامه پچ نشده است: ' + where
       : current
-        ? '✅ برنامه پچ شده و موتور آن به‌روز است: ' + target.asar
-        : '⚠️ پچ وجود دارد، اما موتور قدیمی است؛ دوباره پچ کن: ' + target.asar);
+        ? '✅ برنامه پچ شده و موتور آن به‌روز است: ' + where
+        : '⚠️ پچ وجود دارد، اما موتور قدیمی است؛ دوباره پچ کن: ' + where);
     return;
   }
 
@@ -1089,7 +1166,8 @@ async function main() {
   let chosenAppPath = args.app;
   if (!chosenAppPath && args.name) {
     const matches = apps.filter((c) =>
-      (c.name + ' ' + c.appRoot + ' ' + (c.launcher || '')).toLowerCase().includes(args.name.toLowerCase()));
+      (c.name + ' ' + c.appRoot + ' ' + (c.launcher || '') + ' ' + (c.asar || '') + ' ' + (c.appDir || ''))
+        .toLowerCase().includes(args.name.toLowerCase()));
     if (matches.length === 1) chosenAppPath = matches[0].appRoot;
     else if (matches.length > 1) {
       out('چند برنامه با این نام پیدا شد:\n' + matches.map(formatCandidate).join('\n\n'));
@@ -1144,6 +1222,9 @@ async function main() {
 
 module.exports = {
   detectApps,
+  detectAppsAsync,
+  scanInRoots: scanner.scanInRoots,
+  invalidateScanCache: scanner.invalidateScanCache,
   resolveTarget,
   patchApp,
   unpatchApp,

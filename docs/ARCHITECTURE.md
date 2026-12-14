@@ -45,6 +45,7 @@ Manifest از `storage` و `scripting` استفاده می‌کند؛ `optional_
 
 - **VS Code و فورک‌ها:** `vscode-extension/extension.js` تنظیمات و فرمان‌ها را می‌خواند و یک بلوک علامت‌گذاری‌شده به فایل Workbench محلی اضافه می‌کند. نسخه‌ی اولیه‌ی فایل پشتیبان می‌گیرد؛ افزونه می‌تواند پس از جایگزین‌شدن فایل در به‌روزرسانی، پچ را دوباره اعمال کند. حذف/غیرفعال‌سازی بلوک را از پشتیبان برمی‌گرداند یا در صورت نبود پشتیبان آن را جداگانه پاک می‌کند.
 - **برنامه‌های Electron:** `src/patcher/patch-electron.js` مسیر `app.asar` را پیدا می‌کند، ساختار اصلی را بررسی می‌کند، فایل موتور و hook را به آرشیو اضافه و یک نسخه‌ی پشتیبان کنار فایل می‌سازد. GUI و CLI از همین patcher استفاده می‌کنند. پنل بایت‌های موتور تعبیه‌شده را با build فعلی مقایسه می‌کند؛ پچ قدیمی با وضعیت «نیازمند به‌روزرسانی» و دکمه‌ی به‌روزرسانی نشان داده می‌شود.
+- **شناسایی پویا (`src/patcher/scan.js`):** اسکنر برنامه‌ها را از ساختارشان (`resources/app.asar` یا `resources/app`/`resources/app-<version>`) می‌شناسد، نه از نام. منابع: مسیرهای استاندارد سیستم‌عامل، همه‌ی درایوهای آماده‌ی ویندوز (با بودجه‌ی زمانی و کش)، دفتر ثبت Uninstall و میان‌برهای Start Menu/Desktop ویندوز (یک اسکریپت PowerShell با خروجی JSON و کش)، پوشه‌های شخصی کاربر، و مسیرهای دستی/env (`RTL_UNIVERSAL_SCAN_ROOTS`، `RTL_UNIVERSAL_SCAN_DIRS`، `RTL_UNIVERSAL_DRIVES`، و `config.scanDirs`). پچر هم اپ‌های asar و هم unpacked را پشتیبانی می‌کند؛ برای unpacked، فایل‌های runtime مستقیم در `resources/app` نوشته و از `main*.js` نسخه‌ی `.rtl-backup` ساخته می‌شود.
 - **پنل کنترل:** `src/gui/server.js` یک HTTP server محلی و رابط فارسی/انگلیسی را اجرا می‌کند؛ مسیر پیش‌فرض `127.0.0.1:4477` است. تنظیمات آن در `~/.rtl-universal/config.json` (یا مسیر `RTL_UNIVERSAL_HOME`) نگهداری می‌شوند. سرور برای مدیریت فایل‌های نصب‌شده به دسترسی فایل‌سیستم محلی نیاز دارد.
 - **خروجی‌های سبک وب:** `scripts/build-assets.js` یک userscript، bookmarklet، snippet کنسول و صفحه‌ی demo می‌سازد؛ demo از قالب HTML و همان موتور تولید می‌شود.
 
@@ -59,13 +60,14 @@ Manifest از `storage` و `scripting` استفاده می‌کند؛ `optional_
 | `browser-extension/content.js` | خواندن تنظیمات و راه‌اندازی موتور در صفحه |
 | `scripts/build-browser-extension.js` | تولید manifestها و بسته‌های Chrome/Firefox |
 | `vscode-extension/` | manifest و کد افزونه‌ی VS Code |
+| `src/patcher/scan.js` | شناسایی پویای اپ‌های Electron در همه‌ی درایوها و منابع نصب |
 | `src/patcher/` | ابزار patch/unpatch برای برنامه‌های Electron |
 | `src/gui/` | پنل کنترل محلی |
 | `test/` | آزمون‌های موتور، بسته‌بندی، Windows، GUI و افزونه‌ها |
 
 ### کنترل کیفیت
 
-- `npm run test:all` آزمون‌های موتور، ASAR، patcher، افزونه‌ی VS Code، Windows، launcherها و افزونه‌های Chrome/Firefox را اجرا می‌کند.
+- `npm run test:all` آزمون‌های موتور، ASAR، patcher، افزونه‌ی VS Code، Windows، launcherها، شناسایی پویا (`test/dynamic-scan.test.js`) و افزونه‌های Chrome/Firefox را اجرا می‌کند.
 - `npm run test:gui` آزمون‌های GUI را اجرا می‌کند؛ `node test/gui-i18n.test.js` زبان‌ها و `node test/browser-demo.test.js` رفتار demo را بررسی می‌کند.
 - `npm run lint:firefox` ابتدا بسته‌های مرورگر را می‌سازد و سپس `web-ext lint` را روی منبع تولیدشده‌ی Firefox اجرا می‌کند.
 
@@ -112,6 +114,7 @@ A custom host does not include its subdomains; add and approve each host separat
 
 - **VS Code and forks:** `vscode-extension/extension.js` reads settings and commands, then appends a marked block to the local Workbench bundle. It backs up the original file; after an update replaces the bundle, the extension can apply the patch again. Disable/uninstall restores the backup or surgically removes the block when no backup is available.
 - **Electron apps:** `src/patcher/patch-electron.js` resolves `app.asar`, checks the application structure, adds the engine and hook, and creates a sibling backup. The GUI and CLI use this patcher. The panel compares the embedded engine bytes with the current build; stale patches are marked as needing an update and get an Update action.
+- **Dynamic discovery (`src/patcher/scan.js`):** the scanner identifies apps by structure (`resources/app.asar`, `resources/app`, or `resources/app-<version>`), not by name. Sources: standard OS locations, every ready Windows drive (time-budgeted and cached), the Uninstall registry and Start Menu/Desktop shortcuts (one PowerShell call returning JSON, cached), per-user folders, and manual/env paths (`RTL_UNIVERSAL_SCAN_ROOTS`, `RTL_UNIVERSAL_SCAN_DIRS`, `RTL_UNIVERSAL_DRIVES`, `config.scanDirs`). The patcher handles both ASAR and unpacked apps; for unpacked installs the runtime files are written directly under `resources/app` and each hooked `main*.js` gets a `.rtl-backup` copy.
 - **Control panel:** `src/gui/server.js` runs a local HTTP server and a Persian/English UI; its default address is `127.0.0.1:4477`. Settings are stored in `~/.rtl-universal/config.json` (or `RTL_UNIVERSAL_HOME`). Managing installed files requires local filesystem access.
 - **Web assets:** `scripts/build-assets.js` creates a userscript, bookmarklet, console snippet, and demo page. The demo is assembled from an HTML template and the same engine.
 

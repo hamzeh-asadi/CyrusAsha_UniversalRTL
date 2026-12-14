@@ -392,21 +392,37 @@ function createPackageFromDirectory(srcDir, destFile, opts) {
  * Manifest helpers
  * ------------------------------------------------------------------ */
 /* فقط package.json برنامه را می‌خواند (نام، نسخه، فایل main).
- * اگر آرشیو خراب باشد null برمی‌گردد تا برنامه کرش نکند. */
+ * اگر آرشیو خراب باشد null برمی‌گردد تا برنامه کرش نکند.
+ *
+ * مهم برای اسکن پویا: به‌جای خواندن کل app.asar (که می‌تواند صدها مگابایت باشد)،
+ * فقط هدر و همان چند کیلوبایت package.json خوانده می‌شود تا اسکن ده‌ها برنامه
+ * روی چند درایو سریع و کم‌مصرف بماند. */
 function readManifest(archivePath) {
   try {
     const { header, headerSize } = readHeader(archivePath);
     const entry = header.files && header.files['package.json'];
     if (!entry || entry.files) return null;
-    const buf = fs.readFileSync(archivePath);
-    const base = 8 + headerSize;
     let content;
     if (entry.unpacked) {
       const p = path.join(archivePath + '.unpacked', 'package.json');
       content = fs.readFileSync(p);
     } else {
+      const size = Number(entry.size);
       const off = Number(entry.offset) || 0;
-      content = buf.subarray(base + off, base + off + entry.size);
+      if (!Number.isSafeInteger(size) || size < 0 || size > 4 * 1024 * 1024) return null;
+      const fd = fs.openSync(archivePath, 'r');
+      try {
+        content = Buffer.alloc(size);
+        const start = 8 + headerSize + off;
+        let read = 0;
+        while (read < size) {
+          const n = fs.readSync(fd, content, read, size - read, start + read);
+          if (!n) return null;
+          read += n;
+        }
+      } finally {
+        fs.closeSync(fd);
+      }
     }
     return JSON.parse(content.toString('utf8'));
   } catch (e) {

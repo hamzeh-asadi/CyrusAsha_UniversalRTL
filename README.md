@@ -107,6 +107,30 @@ npm run lint:firefox
 - `.gitattributes` نرمال‌سازی فایل‌های متنی را در مخزن روی LF می‌گذارد و برای فایل‌های `.bat` و `.cmd` در Windows، CRLF نگه می‌دارد.
 - `.gitignore` موارد تولیدی `node_modules/`، `build/` و `release/` و فایل‌های کلید `.pem` را نادیده می‌گیرد. بسته‌های انتشار را بهتر است به GitHub Releases پیوست کنید، نه تاریخچه‌ی سورس.
 
+### شناسایی پویا و چنددرایوی Agentها (Perch، WorkBuddy و هر Agent تازه)
+
+اگر فضای درایو `C` پر شده و Agentها را به درایو دیگری (مثلاً `D:\Agents\Perch` یا `E:\Apps\WorkBuddy`) منتقل کرده‌اید، دیگر نیازی به افزودن دستی مسیر نیست. پچر و مرکز کنترل اپ‌ها را **پویا** پیدا می‌کنند:
+
+- **همه‌ی درایوهای ویندوز** (C، D، E، …) گشته می‌شوند؛ روی درایوهای داده حتی پوشه‌های با نام دلخواه یا فارسی هم بررسی می‌شوند. پوشه‌های سنگینِ سیستمی (Windows، Users، ProgramData و…) رد می‌شوند تا اسکن سریع بماند.
+- **فهرست نرم‌افزارهای نصب‌شده‌ی ویندوز** (کلیدهای Uninstall در دفتر ثبت: `InstallLocation`، `DisplayIcon`، `UninstallString`) خوانده می‌شود؛ پس حتی اگر برنامه در مسیر نامتعارفی نصب شده باشد، آدرسش از خود ویندوز گرفته می‌شود.
+- **میان‌برهای Start Menu و Desktop** خوانده می‌شوند تا اگر برنامه‌ای بعد از نصب جابه‌جا شده باشد، مسیر واقعی `TargetPath` آن پیدا شود.
+- **پوشه‌های شخصی کاربر** (`%USERPROFILE%\Applications`، `Apps`، `Programs`، `Agents`) هم بررسی می‌شوند.
+- **شناسایی بر اساس ساختار است، نه نام:** هر پوشه‌ای که `resources/app.asar` یا `resources/app/package.json` (یا `resources/app-<version>/package.json`) داشته باشد یک Electron app است. بنابراین Perch، WorkBuddy و هر Agent جدیدی که فردا معرفی شود، بدون به‌روزرسانی فهرست، خودکار شناسایی می‌شود.
+- **اپ‌های بدون ASAR (unpacked)** هم پشتیبانی می‌شوند: اگر برنامه به‌جای `app.asar` پوشه‌ی `resources/app` داشته باشد، پچ مستقیم روی همان پوشه اعمال و با `--unpatch`/دکمه‌ی «حذف پچ» دقیقاً بازگردانده می‌شود.
+
+در مرکز کنترل، زیر عنوان کارت اپ‌ها یک خط **«اسکن پویا روی N محل — درایوها: …»** نمایش داده می‌شود و روی کارت هر برنامه نشان درایو (`C:`، `D:`، `E:` …) و در صورت unpacked بودن نشان «بدون ASAR» دیده می‌شود.
+
+اگر برنامه‌ای در مسیر خاصی است یا می‌خواهید اسکن را محدود کنید:
+
+```bash
+# فقط این مسیر (یا چند مسیر با جداکننده‌ی سیستم‌عامل) اسکن شود
+RTL_UNIVERSAL_SCAN_ROOTS="D:\Agents;E:\Apps" npm start
+# فقط این درایوها به‌عنوان درایو اضافه بررسی شوند (ویندوز)
+RTL_UNIVERSAL_DRIVES="D:;E:" npm start
+```
+
+در پنل کنترل، کادر «افزودن مسیر» هم حالا مسیر exe/پوشه‌ی نصب و هم **پوشه‌ی والد یا ریشه‌ی درایو** (مثل `D:` یا `D:\Apps`) را می‌پذیرد؛ برنامه‌های پیدا‌شده داخل همان پوشه اضافه و مسیر برای اسکن‌های بعدی ذخیره می‌شود.
+
 ### حریم خصوصی و محدودیت‌ها
 
 - افزونه‌ی مرورگر برای تشخیص جهت، متن DOM صفحه را روی همان دستگاه پردازش می‌کند؛ محتوای گفت‌وگو را در storage ذخیره نمی‌کند و به سرور یا سرویس تحلیلی نمی‌فرستد.
@@ -222,6 +246,30 @@ The `chrome-unpacked` and `firefox-unpacked` directories are development/lint ou
 
 - `.gitattributes` normalizes repository text to LF and preserves CRLF in Windows `.bat` and `.cmd` files.
 - `.gitignore` excludes generated `node_modules/`, `build/`, and `release/` folders and `.pem` keys. Attach release packages to GitHub Releases rather than storing them in source history.
+
+### Dynamic, multi-drive agent discovery (Perch, WorkBuddy, and any new agent)
+
+If your `C:` drive filled up and you moved agents to another drive (for example `D:\Agents\Perch` or `E:\Apps\WorkBuddy`), you no longer need to add paths manually. The patcher and Control Panel find apps **dynamically**:
+
+- **Every ready Windows drive** (C, D, E, …) is scanned. On data drives, folders with arbitrary or non-English names are included; only heavy system folders (Windows, Users, ProgramData, …) are skipped so the scan stays fast.
+- **The installed-software list** is read from the Windows Uninstall registry keys (`InstallLocation`, `DisplayIcon`, `UninstallString`), so installs in unusual locations are found directly from Windows metadata.
+- **Start Menu and Desktop shortcuts** are resolved to their real `TargetPath`, covering apps that were moved after installation.
+- **Per-user folders** (`%USERPROFILE%\Applications`, `Apps`, `Programs`, `Agents`) are included as well.
+- **Detection is structural, not name-based:** any folder containing `resources/app.asar` or `resources/app/package.json` (or `resources/app-<version>/package.json`) is an Electron app. Perch, WorkBuddy, and any agent released tomorrow are recognized automatically without updating a name list.
+- **Unpacked apps** (no ASAR) are supported too: when an app ships `resources/app` instead of `app.asar`, the patch is applied directly to that folder and `--unpatch` / the **Unpatch** button restores it exactly.
+
+In the Control Panel, a line under the app-list title shows **“Dynamic scan across N locations — drives: …”**, and each app card shows a drive chip (`C:`, `D:`, `E:` …) plus an **Unpacked** badge when applicable.
+
+To restrict or extend the scan:
+
+```bash
+# Scan only these paths (separated by the OS path delimiter)
+RTL_UNIVERSAL_SCAN_ROOTS="D:\Agents;E:\Apps" npm start
+# Add extra drives to the automatic drive scan (Windows)
+RTL_UNIVERSAL_DRIVES="D:;E:" npm start
+```
+
+The Control Panel's **Add path** field accepts an exe/install folder **and** a parent folder or drive root (such as `D:` or `D:\Apps`); apps found under it are listed and the path is stored for future scans.
 
 ### Privacy and limitations
 
