@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const official = require('@electron/asar');
 const patcher = require('../src/patcher/patch-electron');
 const PROJECT_VERSION = require('../package.json').version;
+const asar = require('../src/patcher/asar');
 
 let passed = 0, failed = 0;
 const failures = [];
@@ -60,14 +61,15 @@ async function makeFakeApp(options = {}) {
   const resources = path.join(appRoot, 'resources');
   fs.mkdirSync(resources, { recursive: true });
   const src = mkTemp('fake-src-');
-  const mainName = options.typeModule ? 'main.cjs' : 'main.js';
+  const mainName = options.typeModule && !options.esmJs ? 'main.cjs' : 'main.js';
   fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({
     name: 'fake-agent', productName: 'Fake Agent', version: '9.9.9', main: mainName,
     ...(options.typeModule ? { type: 'module' } : {})
   }, null, 2));
-  fs.writeFileSync(path.join(src, mainName),
-    "'use strict';\nconst { app, BrowserWindow } = require('electron');\n" +
-    'app.whenReady().then(() => { new BrowserWindow({ width: 800 }); });\n');
+  fs.writeFileSync(path.join(src, mainName), options.esmJs
+    ? 'import{app,BrowserWindow}from"electron";\napp.whenReady().then(() => { new BrowserWindow({ width: 800 }); });\n'
+    : "'use strict';\nconst { app, BrowserWindow } = require('electron');\n" +
+      'app.whenReady().then(() => { new BrowserWindow({ width: 800 }); });\n');
   fs.writeFileSync(path.join(src, 'renderer.js'), "console.log('renderer');\n");
   fs.writeFileSync(path.join(src, 'preload.js'), "const { contextBridge } = require('electron');\ncontextBridge.exposeInMainWorld('x', {});\n");
   fs.mkdirSync(path.join(src, 'assets'));
@@ -129,6 +131,18 @@ async function makeFakeApp(options = {}) {
     assert.strictEqual(patcher.isPatchCurrent(asarPath), true);
   });
 
+  await test('injects a static .cjs import into an ESM main.js entry', async () => {
+    const { appRoot, resources } = await makeFakeApp({ typeModule: true, esmJs: true });
+    const asarPath = path.join(resources, 'app.asar');
+    const res = patcher.patchApp(appRoot, {});
+    assert.ok(res.ok, res.error);
+    assert.deepStrictEqual(res.plan.scriptFiles, ['main.js']);
+    const main = official.extractFile(asarPath, 'main.js').toString();
+    assert.ok(main.startsWith('/*rtl-universal-hook*/import "./rtl-universal.cjs";\n'), JSON.stringify(main.slice(0, 120)));
+    assert.ok(!main.includes("var p=require('path')"), 'ESM entry must not receive the CommonJS loader');
+    assert.ok(main.includes('import{app,BrowserWindow}from"electron"'));
+  });
+
   await test('a legacy rtl-universal.js is never chosen as the main script and is removed on re-patch', async () => {
     const { appRoot, resources, src } = await makeFakeApp({ typeModule: true });
     // Simulate an app that still carries the old hook file from a previous patch.
@@ -144,6 +158,28 @@ async function makeFakeApp(options = {}) {
     const entries = official.listPackage(asarPath).map((p) => p.replace(/^[\\/]+/, '').replace(/\\/g, '/'));
     assert.ok(entries.includes('rtl-universal.cjs'), 'new hook must exist');
     assert.ok(!entries.includes('rtl-universal.js'), 'legacy hook must be removed');
+  });
+
+  await test('installer-adjusted unpacked dependencies keep their original header metadata and physical bytes', async () => {
+    const { appRoot, resources } = await makeFakeApp();
+    const asarPath = path.join(resources, 'app.asar');
+    const src = mkTemp('fake-unpacked-');
+    fs.writeFileSync(path.join(src, 'package.json'), JSON.stringify({
+      name: 'fake-unpacked-agent', productName: 'Fake Unpacked Agent', version: '1.0.0', main: 'main.js'
+    }));
+    fs.writeFileSync(path.join(src, 'main.js'),
+      "const { app, BrowserWindow } = require('electron'); app.whenReady().then(() => new BrowserWindow({}));\n");
+    fs.writeFileSync(path.join(src, 'native.node'), Buffer.from([1, 2, 3, 4]));
+    asar.createPackageFromDirectory(src, asarPath, {
+      shouldUnpack: (rel) => rel.endsWith('.node')
+    });
+    const originalEntry = asar.readHeader(asarPath).header.files['native.node'];
+    fs.writeFileSync(path.join(asarPath + '.unpacked', 'native.node'), Buffer.from([1]));
+
+    const res = patcher.patchApp(appRoot, {});
+    assert.ok(res.ok, res.error);
+    assert.deepStrictEqual(asar.readHeader(asarPath).header.files['native.node'], originalEntry);
+    assert.deepStrictEqual([...fs.readFileSync(path.join(asarPath + '.unpacked', 'native.node'))], [1]);
   });
 
   await test('isPatched detects patched/unpatched state', async () => {
@@ -237,6 +273,66 @@ async function makeFakeApp(options = {}) {
     const fakeExe = path.join(appRoot, 'FakeAgent.exe');
     fs.writeFileSync(fakeExe, 'MZ');
     assert.strictEqual(patcher.resolveTarget(fakeExe).asar, asarPath);
+  });
+
+  await test('synchronizes embedded executable ASAR integrity and restores it on unpatch', async () => {
+    const { appRoot, resources } = await makeFakeApp();
+    const asarPath = path.join(resources, 'app.asar');
+    const exePath = path.join(appRoot, 'FakeAgent.exe');
+    const originalHeaderSha = asar.getHeaderSha256(asarPath);
+    const integrityConfig = JSON.stringify([{ file: 'resources\\app.asar', alg: 'SHA256', value: originalHeaderSha }]);
+    fs.writeFileSync(exePath, Buffer.concat([Buffer.from('MZ\0fake-electron\0'), Buffer.from(integrityConfig), Buffer.from('\0end')]));
+    const originalExeSha = sha(exePath);
+
+    const res = patcher.patchApp(appRoot, {});
+    assert.ok(res.ok, res.error);
+    assert.strictEqual(res.plan.integritySynced, true);
+    const patchedExe = fs.readFileSync(exePath).toString('latin1');
+    assert.ok(patchedExe.includes(asar.getHeaderSha256(asarPath)));
+    assert.ok(!patchedExe.includes(originalHeaderSha));
+    assert.strictEqual(sha(exePath + patcher.BACKUP_SUFFIX), originalExeSha);
+
+    const unpatched = patcher.unpatchApp(appRoot);
+    assert.ok(unpatched.ok);
+    assert.strictEqual(sha(exePath), originalExeSha);
+  });
+
+  await test('rolls back the ASAR if executable replacement fails mid-transaction', async () => {
+    const { appRoot, resources } = await makeFakeApp();
+    const asarPath = path.join(resources, 'app.asar');
+    const exePath = path.join(appRoot, 'FakeAgent.exe');
+    const originalHeaderSha = asar.getHeaderSha256(asarPath);
+    const integrityConfig = JSON.stringify([{ file: 'resources\\app.asar', alg: 'SHA256', value: originalHeaderSha }]);
+    fs.writeFileSync(exePath, Buffer.concat([Buffer.from('MZ\0fake-electron\0'), Buffer.from(integrityConfig), Buffer.from('\0end')]));
+    const originalAsarSha = sha(asarPath);
+    const originalExeSha = sha(exePath);
+    fs.writeFileSync(exePath + '.rtl-rollback', 'simulated interrupted replacement');
+
+    const res = patcher.patchApp(appRoot, {});
+    assert.strictEqual(res.ok, false);
+    assert.match(res.error, /rollback/i);
+    assert.strictEqual(sha(asarPath), originalAsarSha);
+    assert.strictEqual(sha(exePath), originalExeSha);
+    assert.strictEqual(fs.readFileSync(exePath + '.rtl-rollback', 'utf8'), 'simulated interrupted replacement');
+  });
+
+  await test('surgical unpatch re-synchronizes executable integrity when the ASAR backup is gone', async () => {
+    const { appRoot, resources } = await makeFakeApp();
+    const asarPath = path.join(resources, 'app.asar');
+    const exePath = path.join(appRoot, 'FakeAgent.exe');
+    const originalHeaderSha = asar.getHeaderSha256(asarPath);
+    const integrityConfig = JSON.stringify([{ file: 'resources\\app.asar', alg: 'SHA256', value: originalHeaderSha }]);
+    fs.writeFileSync(exePath, Buffer.concat([Buffer.from('MZ\0fake-electron\0'), Buffer.from(integrityConfig), Buffer.from('\0end')]));
+    assert.ok(patcher.patchApp(appRoot, {}).ok);
+    fs.unlinkSync(asarPath + patcher.BACKUP_SUFFIX);
+
+    const res = patcher.unpatchApp(appRoot);
+    assert.ok(res.ok, res.error);
+    assert.strictEqual(res.mode, 'surgical');
+    assert.strictEqual(patcher.isPatched(asarPath), false);
+    const restoredExe = fs.readFileSync(exePath).toString('latin1');
+    assert.ok(restoredExe.includes(asar.getHeaderSha256(asarPath)));
+    assert.strictEqual(fs.existsSync(exePath + patcher.BACKUP_SUFFIX), false);
   });
 
   await test('custom CSS and mode are embedded in config', async () => {

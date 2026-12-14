@@ -159,6 +159,7 @@ function extractAll(archivePath, destDir) {
   const { header, headerSize } = decodeHeader(archiveBuffer);
   const base = 8 + headerSize;
   const unpacked = [];
+  const missingUnpacked = [];
   const files = [];
 
   walkFiles(header, (name, rel, entry) => { files.push({ rel, entry }); });
@@ -188,43 +189,100 @@ function extractAll(archivePath, destDir) {
     if (entry.unpacked) {
       unpacked.push(rel);
       const src = path.join(archivePath + '.unpacked', rel);
-      if (fs.existsSync(src)) {
-        fs.copyFileSync(src, target);
+      if (!fs.existsSync(src)) {
+        missingUnpacked.push(rel);
         continue;
       }
-      // Fallback: try reading from packed area (malformed archives).
+      const content = fs.readFileSync(src);
+      fs.writeFileSync(target, content);
+      if (entry.executable) {
+        try { fs.chmodSync(target, 0o755); } catch (e) { /* ignore */ }
+      }
+      continue;
     }
     const off = Number(entry.offset) || 0;
-    const content = (!entry.unpacked && entry.size)
+    const content = entry.size
       ? archiveBuffer.subarray(base + off, base + off + entry.size)
       : Buffer.alloc(0);
+    if (content.length !== entry.size) {
+      throw new Error('Packed file size mismatch: ' + rel + ' (expected ' + entry.size + ', got ' + content.length + ')');
+    }
+    if (entry.integrity) {
+      if (entry.integrity.algorithm !== 'SHA256' || !/^[0-9a-f]{64}$/i.test(entry.integrity.hash || '')) {
+        throw new Error('Unsupported file integrity metadata: ' + rel);
+      }
+      const actualHash = crypto.createHash('sha256').update(content).digest('hex');
+      if (actualHash.toLowerCase() !== entry.integrity.hash.toLowerCase()) {
+        throw new Error('File integrity mismatch: ' + rel);
+      }
+    }
     fs.writeFileSync(target, content);
     if (entry.executable) {
       try { fs.chmodSync(target, 0o755); } catch (e) { /* ignore */ }
     }
   }
-  return { header, files, unpacked };
+  return { header, files, unpacked, missingUnpacked };
 }
 
 /* ------------------------------------------------------------------ *
- * Writing
+ * Writing & Integrity
  * ------------------------------------------------------------------ */
-/* محاسبه‌ی بلوک integrity.
- * Electron محتوا را به بلوک‌های ۴ مگابایتی می‌شکند، هش SHA-256 هر بلوک را
- * می‌گیرد و یک هش نهایی هم از خودِ فهرست بلوک‌ها می‌سازد.
- * (این نسخه در آزمون‌ها استفاده می‌شود؛ نسخه‌ی اصلی در createPackageFromDirectory است.) */
+
+/**
+ * Calculate per-file integrity according to the official Electron ASAR specification:
+ * Algorithm: SHA256, Block size: 4MB (4194304 bytes).
+ * Blocks contain SHA-256 hex hashes of each 4MB chunk; hash is the SHA-256 hex of the full buffer.
+ */
+function getFileIntegrity(buf) {
+  const hash = crypto.createHash('sha256').update(buf).digest('hex');
+  const blocks = [];
+  for (let offset = 0; offset < buf.length; offset += BLOCK_SIZE) {
+    const chunk = buf.subarray(offset, Math.min(buf.length, offset + BLOCK_SIZE));
+    blocks.push(crypto.createHash('sha256').update(chunk).digest('hex'));
+  }
+  if (blocks.length === 0) {
+    blocks.push(crypto.createHash('sha256').update(Buffer.alloc(0)).digest('hex'));
+  }
+  return {
+    algorithm: 'SHA256',
+    hash,
+    blockSize: BLOCK_SIZE,
+    blocks
+  };
+}
+
+/**
+ * Computes the SHA256 of the ASAR archive's raw JSON header.
+ * Electron's native integrity check (asar_util.cc / ELECTRONASAR) validates this exact hash.
+ */
+function getHeaderSha256(archivePath) {
+  const fd = fs.openSync(archivePath, 'r');
+  try {
+    const sizeBuf = Buffer.alloc(8);
+    fs.readSync(fd, sizeBuf, 0, 8, 0);
+    const outerSize = sizeBuf.readUInt32LE(4);
+    const middle = Buffer.alloc(outerSize);
+    fs.readSync(fd, middle, 0, outerSize, 8);
+    const strLen = middle.readUInt32LE(4);
+    const headerJsonBuf = middle.subarray(8, 8 + strLen);
+    return crypto.createHash('sha256').update(headerJsonBuf).digest('hex');
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/* محاسبه‌ی بلوک integrity تجمعی (جهت سازگاری با آزمون‌های قدیمی). */
 function computeIntegrity(orderedFilePaths, readFn) {
   const files = {};
   let offset = 0;
   const entries = orderedFilePaths.map((p) => ({ path: p, size: readFn(p).length }));
-  // Blocks are stacked across the whole content section in traversal order.
   const blocks = [];
   let bufferParts = [];
   let currentSize = 0;
   const flush = () => { if (bufferParts.length) { blocks.push(crypto.createHash('sha256').update(Buffer.concat(bufferParts)).digest('base64')); bufferParts = []; currentSize = 0; } };
   for (const e of entries) {
     files[e.path] = { size: e.size, offset };
-    offset += align4(e.size); // asar offsets are byte-exact; alignment not required, but keep sane
+    offset += align4(e.size);
     let buf = readFn(e.path);
     let consumed = 0;
     while (consumed < buf.length) {
@@ -292,12 +350,15 @@ function createPackageFromDirectory(srcDir, destFile, opts) {
       } else {
         const buf = fs.readFileSync(full);
         const isExec = (st.mode & 0o111) !== 0;
+        const integrity = wantIntegrity ? getFileIntegrity(buf) : undefined;
         if (shouldUnpack(entryRel, buf.length)) {
           files[name] = { size: buf.length, unpacked: true };
+          if (integrity) files[name].integrity = integrity;
           if (isExec) files[name].executable = true;
           unpackedCopies.push({ rel: entryRel, from: full });
         } else {
           files[name] = { size: buf.length };
+          if (integrity) files[name].integrity = integrity;
           if (isExec) files[name].executable = true;
           ordered.push({ rel: entryRel, buf });
           contents[entryRel] = buf;
@@ -309,35 +370,25 @@ function createPackageFromDirectory(srcDir, destFile, opts) {
 
   const tree = { files: addDir(srcDir, '') };
 
-  // Integrity block (computed over packed contents in traversal order).
-  let integrityObject = null;
-  if (wantIntegrity && ordered.length) {
-    const blocks = [];
-    let parts = [];
-    let current = 0;
-    const flush = () => {
-      if (parts.length) { blocks.push(crypto.createHash('sha256').update(Buffer.concat(parts)).digest('base64')); parts = []; current = 0; }
-    };
-    for (const f of ordered) {
-      let consumed = 0;
-      while (consumed < f.buf.length) {
-        const take = Math.min(BLOCK_SIZE - current, f.buf.length - consumed);
-        parts.push(f.buf.subarray(consumed, consumed + take));
-        current += take;
-        consumed += take;
-        if (current === BLOCK_SIZE) flush();
+  const preservedUnpacked = new Set([
+    ...(opts.preserveUnpacked || []),
+    ...(opts.missingUnpacked || [])
+  ]);
+  for (const rel of preservedUnpacked) {
+    const parts = rel.split('/');
+    let source = opts.originalHeader;
+    let target = tree;
+    for (let i = 0; i < parts.length; i++) {
+      const name = parts[i];
+      source = source && source.files && source.files[name];
+      if (!source) throw new Error('Original unpacked entry is missing: ' + rel);
+      if (i === parts.length - 1) {
+        target.files[name] = source;
+      } else {
+        if (!target.files[name]) target.files[name] = { files: {} };
+        target = target.files[name];
       }
     }
-    flush();
-    integrityObject = {
-      algorithm: 'SHA256',
-      hash: crypto.createHash('sha256')
-        .update(JSON.stringify({ algorithm: 'SHA256', blockSize: BLOCK_SIZE, blocks }))
-        .digest('hex'),
-      blockSize: BLOCK_SIZE,
-      blocks
-    };
-    tree.integrity = integrityObject;
   }
 
   // Assign offsets in deterministic DFS order.
@@ -362,7 +413,7 @@ function createPackageFromDirectory(srcDir, destFile, opts) {
   }
 
   const headerJson = JSON.stringify(tree);
-  const headerBuf = encodeHeader(headerJson, integrityObject);
+  const headerBuf = encodeHeader(headerJson);
 
   const fd = fs.openSync(destFile, 'w');
   try {
@@ -376,7 +427,7 @@ function createPackageFromDirectory(srcDir, destFile, opts) {
   }
 
   // Copy unpacked files next to the archive.
-  const unpackedRoot = destFile + '.unpacked';
+  const unpackedRoot = (opts.unpackedDir) || (destFile + '.unpacked');
   for (const u of unpackedCopies) {
     const to = path.join(unpackedRoot, u.rel);
     fs.mkdirSync(path.dirname(to), { recursive: true });
@@ -437,5 +488,7 @@ module.exports = {
   extractAll,
   createPackageFromDirectory,
   readManifest,
-  walkFiles
+  walkFiles,
+  getFileIntegrity,
+  getHeaderSha256
 };

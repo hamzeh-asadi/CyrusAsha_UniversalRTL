@@ -111,6 +111,54 @@ function fixture() {
     assert.strictEqual(header.files['native.node'].unpacked, true);
   });
 
+  await test('preserves installer-adjusted unpacked bytes and original metadata', async () => {
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-asar-unpack-damaged-'));
+    fs.writeFileSync(path.join(src, 'package.json'), '{"name":"u"}');
+    fs.writeFileSync(path.join(src, 'native.node'), Buffer.from([9, 9, 9]));
+    const archive = path.join(tmp, 'unpacked-damaged.asar');
+    ours.createPackageFromDirectory(src, archive, { shouldUnpack: (rel) => rel.endsWith('.node') });
+    const originalEntry = ours.readHeader(archive).header.files['native.node'];
+    fs.writeFileSync(archive + '.unpacked/native.node', Buffer.alloc(0));
+    const outDir = path.join(tmp, 'unpacked-damaged-extracted');
+    const extracted = ours.extractAll(archive, outDir);
+    assert.strictEqual(fs.readFileSync(path.join(outDir, 'native.node')).length, 0);
+
+    const repacked = path.join(tmp, 'unpacked-adjusted-repacked.asar');
+    ours.createPackageFromDirectory(outDir, repacked, {
+      shouldUnpack: (rel) => extracted.unpacked.includes(rel),
+      originalHeader: extracted.header,
+      preserveUnpacked: extracted.unpacked
+    });
+    assert.deepStrictEqual(ours.readHeader(repacked).header.files['native.node'], originalEntry);
+    assert.strictEqual(fs.readFileSync(repacked + '.unpacked/native.node').length, 0);
+  });
+
+  await test('preserves originally missing unpacked entries and their integrity metadata', async () => {
+    const src = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-asar-unpack-missing-'));
+    fs.writeFileSync(path.join(src, 'package.json'), '{"name":"u"}');
+    fs.writeFileSync(path.join(src, 'optional.txt'), 'not shipped on this platform');
+    const archive = path.join(tmp, 'unpacked-missing.asar');
+    ours.createPackageFromDirectory(src, archive, { shouldUnpack: (rel) => rel === 'optional.txt' });
+    const originalEntry = ours.readHeader(archive).header.files['optional.txt'];
+    fs.unlinkSync(archive + '.unpacked/optional.txt');
+
+    const work = path.join(tmp, 'unpacked-missing-work');
+    const extracted = ours.extractAll(archive, work);
+    assert.deepStrictEqual(extracted.missingUnpacked, ['optional.txt']);
+    fs.writeFileSync(path.join(work, 'main.js'), 'console.log("patched");');
+    const repacked = path.join(tmp, 'unpacked-missing-repacked.asar');
+    ours.createPackageFromDirectory(work, repacked, {
+      shouldUnpack: (rel) => extracted.unpacked.includes(rel),
+      originalHeader: extracted.header,
+      missingUnpacked: extracted.missingUnpacked
+    });
+
+    const repackedEntry = ours.readHeader(repacked).header.files['optional.txt'];
+    assert.deepStrictEqual(repackedEntry, originalEntry);
+    assert.strictEqual(fs.existsSync(repacked + '.unpacked/optional.txt'), false);
+    assert.strictEqual(official.extractFile(repacked, 'main.js').toString(), 'console.log("patched");');
+  });
+
   await test('full patch simulation: modify then repack keeps everything readable', async () => {
     const src = fixture();
     const original = path.join(tmp, 'app.asar');

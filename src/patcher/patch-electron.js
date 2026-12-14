@@ -8,9 +8,9 @@
  * Usage (Windows PowerShell / CMD):
  *   node patch-electron.js                     تعاملی: برنامه‌ها را پیدا کن و انتخاب کن
  *   node patch-electron.js --list              فقط فهرست برنامه‌های پیدا‌شده
- *   node patch-electron.js --app "C:\Path\App.exe"
- *   node patch-electron.js --app "C:\Path\App.exe" --dry-run
- *   node patch-electron.js --app "C:\Path\App.exe" --unpatch
+ *   node patch-electron.js --app "<install-folder>\\App.exe"
+ *   node patch-electron.js --app "<install-folder>\\App.exe" --dry-run
+ *   node patch-electron.js --app "<install-folder>\\App.exe" --unpatch
  *   node patch-electron.js --app "..." --mode rtl --css "body{font-family:Vazirmatn}"
  *   node patch-electron.js --status --app "..."
  */
@@ -64,7 +64,7 @@ const BACKUP_SUFFIX = '.rtl-backup';
  * نام‌های ثابت زیر همان فایل‌هایی هستند که داخل asar نوشته می‌شوند.
  * ========================================================================== */
 const SKIP_DIRS = new Set(['node_modules', '.git', '.cache', 'coverage', '__pycache__']);
-const SCRIPT_EXTS = new Set(['.js', '.cjs']);
+const SCRIPT_EXTS = new Set(['.js', '.cjs', '.mjs']);
 
 /* ------------------------------------------------------------------ *
  * Hook runtime (written into the app's asar, executed in main process)
@@ -398,7 +398,8 @@ function manifestInfo(asarPath) {
   return {
     name: m.productName || m.name || null,
     version: m.version || null,
-    main: m.main || null
+    main: m.main || null,
+    type: m.type || null
   };
 }
 
@@ -501,6 +502,14 @@ function resolveTarget(inputPath) {
   }
   if (isDirectorySafe(p)) {
     // ورودی می‌تواند appRoot، پوشه‌ی resources، پوشه‌ی resources/app یا بسته‌ی .app مک باشد.
+    // launcher برای همگام‌سازی asarIntegrity داخل فایل اجرایی ویندوز لازم است.
+    let launcher = null;
+    if (process.platform === 'win32') {
+      try {
+        const exes = fs.readdirSync(p).filter((f) => /\.exe$/i.test(f) && !f.endsWith(BACKUP_SUFFIX) && !/^Uninstall/i.test(f));
+        if (exes.length) launcher = path.join(p, exes[0]);
+      } catch (e) { /* ignore */ }
+    }
     const candidates = [];
     if (isDir(path.join(p, 'resources'))) candidates.push([path.join(p, 'resources'), p]);
     if (path.basename(p).toLowerCase() === 'resources') candidates.push([p, path.resolve(p, '..')]);
@@ -508,12 +517,15 @@ function resolveTarget(inputPath) {
     candidates.push([p, path.resolve(p, '..')]);
     for (const [resDir, appRoot] of candidates) {
       const found = resolveResourcesDir(resDir, appRoot);
-      if (found) return found;
+      if (found) {
+        if (found.kind === 'asar' && launcher && !found.launcher) found.launcher = launcher;
+        return found;
+      }
     }
     // شاید مسیر مستقیم یک app.asar داخل پوشه باشد (مثل .../resources/app.asar که پوشه نیست)
     for (const t of [path.join(p, 'app.asar'), path.join(p, 'resources', 'app.asar'), path.join(p, 'Contents', 'Resources', 'app.asar')]) {
       if (isFile(t)) {
-        return { kind: 'asar', asar: t, appDir: null, resourcesDir: path.dirname(t), appRoot: p };
+        return { kind: 'asar', asar: t, appDir: null, resourcesDir: path.dirname(t), appRoot: p, launcher };
       }
     }
     return null;
@@ -521,6 +533,9 @@ function resolveTarget(inputPath) {
   // Executable input: look for resources/app.asar or resources/app near it
   if (isFile(p)) {
     const dir = path.dirname(p);
+    if (isFile(path.join(dir, 'resources', 'app.asar'))) {
+      return { kind: 'asar', asar: path.resolve(path.join(dir, 'resources', 'app.asar')), appDir: null, resourcesDir: path.join(dir, 'resources'), appRoot: dir, launcher: p };
+    }
     const tries = [
       [path.join(dir, 'resources'), dir],
       [path.resolve(dir, '..', 'Resources'), path.resolve(dir, '..', '..')],
@@ -528,7 +543,10 @@ function resolveTarget(inputPath) {
     ];
     for (const [resDir, appRoot] of tries) {
       const found = resolveResourcesDir(resDir, appRoot);
-      if (found) return found;
+      if (found) {
+        if (found.kind === 'asar' && !found.launcher) found.launcher = p;
+        return found;
+      }
     }
   }
   return null;
@@ -573,7 +591,7 @@ function walkScripts(root) {
   return results;
 }
 
-const MAIN_HINT_RE = /require\(\s*['"]electron['"]\s*\)|from\s+['"]electron['"]/;
+const MAIN_HINT_RE = /require\(\s*['"]electron['"]\s*\)|from\s*['"]electron['"]|import\(\s*['"]electron['"]\s*\)/;
 const STRONG_HINT_RE = /BrowserWindow|\bapp\.(whenReady|on|quit|requestSingleInstanceLock|dock)\b|whenReady\(\s*\)/;
 
 function findTargetScripts(workDir, manifestMain, allowUnverified, allowMarked) {
@@ -610,14 +628,14 @@ function findTargetScripts(workDir, manifestMain, allowUnverified, allowMarked) 
   const hasElectronEvidence = strong.length > 0 || weak.length > 0;
   if (strong.length) chosen.push(strong[0]);
   if (manifestMain && (hasElectronEvidence || allowUnverified)) {
-    const mainFile = files.find((f) => f.rel === String(manifestMain).replace(/\\/g, '/'));
+    const mainFile = files.find((f) => f.rel === String(manifestMain).replace(/\\/g, '/').replace(/^\.\//, ''));
     if (mainFile && !chosen.some((c) => c.rel === mainFile.rel)) chosen.push(mainFile);
   }
   if (!chosen.length && weak.length) chosen.push(weak[0]);
   // Blind fallback: only when the caller explicitly allows it (--force).
   // Patching a non-Electron app would be harmless but pointless, so we refuse by default.
   if (!chosen.length && allowUnverified && files.length && manifestMain) {
-    const mainFile = files.find((f) => f.rel === String(manifestMain).replace(/\\/g, '/'));
+    const mainFile = files.find((f) => f.rel === String(manifestMain).replace(/\\/g, '/').replace(/^\.\//, ''));
     if (mainFile) chosen.push(mainFile);
   }
   return chosen;
@@ -625,8 +643,15 @@ function findTargetScripts(workDir, manifestMain, allowUnverified, allowMarked) 
 
 /* هُک را در «ابتدای» فایل main می‌گذارد، اما بعد از shebang و 'use strict'
  * تا رفتار فایل اصلی خراب نشود. */
-function insertHook(content) {
-  const snippet = injectSnippet();
+function insertHook(content, options) {
+  const esm = options && options.esm;
+  const scriptRel = options && options.scriptRel ? options.scriptRel : HOOK_FILE;
+  let snippet = injectSnippet();
+  if (esm) {
+    let importPath = path.posix.relative(path.posix.dirname(scriptRel), HOOK_FILE);
+    if (!importPath.startsWith('.')) importPath = './' + importPath;
+    snippet = MARKER + 'import ' + JSON.stringify(importPath) + ';\n';
+  }
   // Keep a leading shebang / "use strict" directive first.
   const match = /^(\uFEFF?(#![^\n]*\n)?(?:[ \t]*(['"])use strict\3;?[ \t]*\r?\n)?)/.exec(content);
   const head = match ? match[1] : '';
@@ -847,6 +872,98 @@ function unpatchUnpackedApp(target) {
   }
 }
 
+/* ------------------------------------------------------------------ *
+ * ASAR Integrity synchronization (for Electron apps with asarIntegrity)
+ * ------------------------------------------------------------------ */
+const EXECUTABLE_INTEGRITY_RE = /(["']?file["']?\s*:\s*["'](?:resources[\\\/]+)?app\.asar["'],\s*["']?alg["']?\s*:\s*["']SHA256["'],\s*["']?value["']?\s*:\s*["'])([0-9a-fA-F]{64})(["'])/i;
+
+function stageExecutableIntegrity(appRoot, launcherPath, newHeaderSha) {
+  const exes = [];
+  if (launcherPath && isFile(launcherPath)) exes.push(path.resolve(launcherPath));
+  if (isDir(appRoot)) {
+    for (const ent of fs.readdirSync(appRoot)) {
+      if (/\.exe$/i.test(ent) && !ent.endsWith(BACKUP_SUFFIX) && !/^Uninstall/i.test(ent)) {
+        const full = path.resolve(path.join(appRoot, ent));
+        if (!exes.includes(full)) exes.push(full);
+      }
+    }
+  }
+
+  const staged = [];
+  for (const exe of exes) {
+    const buf = fs.readFileSync(exe);
+    const match = EXECUTABLE_INTEGRITY_RE.exec(buf.toString('latin1'));
+    if (!match) continue;
+    const backup = exe + BACKUP_SUFFIX;
+    if (!isFile(backup)) fs.copyFileSync(exe, backup);
+    buf.write(newHeaderSha, match.index + match[1].length, 'utf8');
+    const tmp = exe + '.rtl-new';
+    fs.writeFileSync(tmp, buf);
+    try { fs.chmodSync(tmp, fs.statSync(exe).mode); } catch (e) { /* ignore */ }
+    staged.push({ source: tmp, destination: exe, executable: true });
+  }
+  return staged;
+}
+
+function stageMacPlistIntegrity(appRoot, newHeaderSha) {
+  const plistPath = path.join(appRoot, 'Contents', 'Info.plist');
+  if (!isFile(plistPath)) return [];
+  const content = fs.readFileSync(plistPath, 'utf8');
+  if (!content.includes('ElectronAsarIntegrity')) return [];
+  const updated = content.replace(/(<key>Resources\/app\.asar<\/key>[\s\S]*?<key>hash<\/key>\s*<string>)[0-9a-fA-F]{64}(<\/string>)/i, '$1' + newHeaderSha + '$2');
+  if (updated === content) throw new Error('ElectronAsarIntegrity exists but Resources/app.asar hash could not be updated: ' + plistPath);
+  const backup = plistPath + BACKUP_SUFFIX;
+  if (!isFile(backup)) fs.copyFileSync(plistPath, backup);
+  const tmp = plistPath + '.rtl-new';
+  fs.writeFileSync(tmp, updated, 'utf8');
+  return [{ source: tmp, destination: plistPath, plist: true }];
+}
+
+function renameWithRetry(source, destination) {
+  let lastError;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try { fs.renameSync(source, destination); return; } catch (e) {
+      lastError = e;
+      if (!['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+      const until = Date.now() + 200 * (attempt + 1);
+      while (Date.now() < until) { /* short retry for Windows file locks */ }
+    }
+  }
+  throw lastError;
+}
+
+function installStagedFiles(staged, verify) {
+  const committed = [];
+  try {
+    for (const item of staged) {
+      const rollback = item.destination + '.rtl-rollback';
+      if (fs.existsSync(rollback)) throw new Error('A previous rollback is still pending: ' + rollback);
+      item.rollback = rollback;
+      item.hadOriginal = fs.existsSync(item.destination);
+      if (item.hadOriginal) renameWithRetry(item.destination, rollback);
+      try {
+        renameWithRetry(item.source, item.destination);
+      } catch (e) {
+        if (item.hadOriginal) renameWithRetry(rollback, item.destination);
+        throw e;
+      }
+      committed.push(item);
+    }
+    verify();
+  } catch (e) {
+    for (const item of committed.reverse()) {
+      try { fs.rmSync(item.destination, { recursive: true, force: true }); } catch (e2) { /* ignore */ }
+      if (item.hadOriginal && fs.existsSync(item.rollback)) {
+        try { renameWithRetry(item.rollback, item.destination); } catch (e2) { /* preserve rollback for manual recovery */ }
+      }
+    }
+    throw e;
+  }
+  for (const item of committed) {
+    try { fs.rmSync(item.rollback, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+  }
+}
+
 /* ============================================================================
  * patchApp — عملیات اصلی پچ
  * ----------------------------------------------------------------------------
@@ -898,6 +1015,7 @@ function patchApp(inputPath, options) {
 
   let extracted;
   let workDir;
+  const stagedFiles = [];
   try {
     workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-universal-'));
     extracted = asar.extractAll(sourceAsar, workDir);
@@ -930,7 +1048,10 @@ function patchApp(inputPath, options) {
     // 2) Hook injections
     for (const s of scripts) {
       const content = fs.readFileSync(s.full, 'utf8');
-      fs.writeFileSync(s.full, insertHook(content), 'utf8');
+      fs.writeFileSync(s.full, insertHook(content, {
+        esm: manifest.type === 'module' && path.extname(s.rel).toLowerCase() !== '.cjs',
+        scriptRel: s.rel
+      }), 'utf8');
     }
     fs.writeFileSync(path.join(workDir, INJECTED_FILE), JSON.stringify({ scripts: plan.scriptFiles, patchedAt: new Date().toISOString() }, null, 2), 'utf8');
 
@@ -940,50 +1061,56 @@ function patchApp(inputPath, options) {
       plan.backupCreated = true;
     }
 
-    // 4) Repack to a sibling temp path then atomically swap
+    // 4) Repack and stage every file before replacing any live installation file.
     const unpackedSet = new Set(extracted.unpacked || []);
     const tmpOut = asarPath + '.rtl-new';
+    const tmpOutUnpacked = tmpOut + '.unpacked';
+    const finalUnpacked = asarPath + '.unpacked';
+
+    try { fs.rmSync(tmpOut, { force: true }); } catch (e) { /* ignore */ }
+    try { fs.rmSync(tmpOutUnpacked, { recursive: true, force: true }); } catch (e) { /* ignore */ }
     asar.createPackageFromDirectory(workDir, tmpOut, {
       shouldUnpack: (rel) => unpackedSet.has(rel),
+      originalHeader: extracted.header,
+      preserveUnpacked: extracted.unpacked,
+      missingUnpacked: extracted.missingUnpacked,
       integrity: true
     });
-    const st = fs.statSync(asarPath);
-    /* در ویندوز، اگر برنامه باز باشد فایل asar قفل است و rename با
-     * EBUSY/EPERM/EACCES شکست می‌خورد. کمی صبر می‌کنیم و دوباره تلاش
-     * می‌کنیم (گاهی آنتی‌ویروس فایل را لحظه‌ای نگه داشته است). */
-    let renamed = false;
-    let lastError = null;
-    for (let attempt = 0; attempt < 3 && !renamed; attempt++) {
-      try {
-        fs.renameSync(tmpOut, asarPath);
-        renamed = true;
-      } catch (e) {
-        lastError = e;
-        if (['EBUSY', 'EPERM', 'EACCES'].indexOf(e.code) === -1) throw e;
-        const wait = 200 * (attempt + 1);
-        const until = Date.now() + wait;
-        while (Date.now() < until) { /* انتظار کوتاه همگام */ }
+    const newHeaderSha = asar.getHeaderSha256(tmpOut);
+    stagedFiles.push({ source: tmpOut, destination: asarPath, asar: true });
+    if (process.platform === 'win32') {
+      stagedFiles.push(...stageExecutableIntegrity(target.appRoot, target.launcher, newHeaderSha));
+    } else if (process.platform === 'darwin') {
+      stagedFiles.push(...stageMacPlistIntegrity(target.appRoot, newHeaderSha));
+    }
+    if (fs.existsSync(tmpOutUnpacked)) {
+      stagedFiles.push({ source: tmpOutUnpacked, destination: finalUnpacked });
+    }
+    plan.integritySynced = stagedFiles.some((item) => item.executable || item.plist);
+
+    installStagedFiles(stagedFiles, () => {
+      if (asar.getHeaderSha256(asarPath) !== newHeaderSha) {
+        throw new Error('Installed ASAR header integrity verification failed');
       }
-    }
-    if (!renamed) {
-      try { fs.rmSync(tmpOut, { force: true }); } catch (e2) { /* ignore */ }
-      return {
-        ok: false,
-        error: 'فایل app.asar قفل است یا اجازه‌ی نوشتن نداریم (' + (lastError && lastError.code) + ').\n' +
-          'برنامه را کاملاً ببند (از Task Manager هم مطمئن شو) و اگر در Program Files نصب است، پچر را با دسترسی Administrator اجرا کن.',
-        errorEn: 'app.asar is locked or not writable (' + (lastError && lastError.code) + ').\n' +
-          'Close the app completely (check Task Manager) and, if it is installed under Program Files, run the patcher as Administrator.'
-      };
-    }
-    try { fs.chmodSync(asarPath, st.mode); } catch (e) { /* ignore */ }
+      for (const item of stagedFiles) {
+        if (!item.executable) continue;
+        const match = EXECUTABLE_INTEGRITY_RE.exec(fs.readFileSync(item.destination).toString('latin1'));
+        if (!match || match[2].toLowerCase() !== newHeaderSha.toLowerCase()) {
+          throw new Error('Executable ASAR integrity verification failed: ' + item.destination);
+        }
+      }
+    });
+    try { fs.chmodSync(asarPath, fs.statSync(backupPath).mode); } catch (e) { /* ignore */ }
 
     return { ok: true, plan, backupCreated: !!plan.backupCreated };
   } catch (e) {
-    try { fs.rmSync(asarPath + '.rtl-new', { force: true }); } catch (e2) { /* ignore */ }
     const friendly = friendlyFsError(e);
     return { ok: false, error: friendly.error, errorEn: friendly.errorEn };
   } finally {
     try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    for (const item of stagedFiles) {
+      try { fs.rmSync(item.source, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    }
   }
 }
 
@@ -1001,38 +1128,121 @@ function unpatchApp(inputPath) {
   if (target.kind === 'unpacked') return unpatchUnpackedApp(target);
   const asarPath = target.asar;
   const backupPath = asarPath + BACKUP_SUFFIX;
+  const stagedFiles = [];
+  const integrityBackups = [];
+  let workDir;
+
+  if (isDir(target.appRoot)) {
+    for (const ent of fs.readdirSync(target.appRoot)) {
+      if (ent.toLowerCase().endsWith('.exe' + BACKUP_SUFFIX)) {
+        integrityBackups.push({
+          backup: path.join(target.appRoot, ent),
+          destination: path.join(target.appRoot, ent.slice(0, -BACKUP_SUFFIX.length))
+        });
+      }
+    }
+  }
+  const plistBackup = path.join(target.appRoot, 'Contents', 'Info.plist' + BACKUP_SUFFIX);
+  if (isFile(plistBackup)) {
+    integrityBackups.push({ backup: plistBackup, destination: plistBackup.slice(0, -BACKUP_SUFFIX.length) });
+  }
+
+  const stageBackup = (item) => {
+    const tmp = item.destination + '.rtl-new';
+    fs.copyFileSync(item.backup, tmp);
+    stagedFiles.push({ source: tmp, destination: item.destination, executable: /\.exe$/i.test(item.destination) });
+  };
 
   try {
     if (isFile(backupPath)) {
-      fs.copyFileSync(backupPath, asarPath);
-      const st = fs.statSync(backupPath);
-      try { fs.chmodSync(asarPath, st.mode); } catch (e) { /* ignore */ }
-      fs.unlinkSync(backupPath);
+      const tmpOut = asarPath + '.rtl-new';
+      fs.copyFileSync(backupPath, tmpOut);
+      const originalHeaderSha = asar.getHeaderSha256(tmpOut);
+      stagedFiles.push({ source: tmpOut, destination: asarPath, asar: true });
+      for (const item of integrityBackups) stageBackup(item);
+      installStagedFiles(stagedFiles, () => {
+        if (asar.getHeaderSha256(asarPath) !== originalHeaderSha) throw new Error('Restored ASAR verification failed');
+        for (const item of stagedFiles) {
+          if (!item.executable) continue;
+          const match = EXECUTABLE_INTEGRITY_RE.exec(fs.readFileSync(item.destination).toString('latin1'));
+          if (match && match[2].toLowerCase() !== originalHeaderSha.toLowerCase()) {
+            throw new Error('Restored executable ASAR integrity mismatch: ' + item.destination);
+          }
+        }
+      });
+      try { fs.chmodSync(asarPath, fs.statSync(backupPath).mode); } catch (e) { /* ignore */ }
+      for (const item of integrityBackups) {
+        try { fs.rmSync(item.backup, { force: true }); } catch (e) { /* ignore */ }
+      }
+      try { fs.unlinkSync(backupPath); } catch (e) { /* ignore */ }
       return { ok: true, mode: 'restore', asarPath };
     }
-    // Surgical removal (backup was deleted by user)
-    if (!isPatched(asarPath)) return { ok: true, mode: 'clean', asarPath, message: 'این برنامه پچ نشده است.' };
-    const workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-universal-un-'));
-    try {
-      const extracted = asar.extractAll(asarPath, workDir);
-      for (const name of [HOOK_FILE, LEGACY_HOOK_FILE, ENGINE_FILE, CONFIG_FILE, CSS_FILE, INJECTED_FILE]) {
-        try { fs.rmSync(path.join(workDir, name), { force: true }); } catch (e) { /* ignore */ }
+
+    if (!isPatched(asarPath)) {
+      for (const item of integrityBackups) stageBackup(item);
+      if (stagedFiles.length) installStagedFiles(stagedFiles, () => {});
+      for (const item of integrityBackups) {
+        try { fs.rmSync(item.backup, { force: true }); } catch (e) { /* ignore */ }
       }
-      for (const s of walkScripts(workDir)) {
-        const content = fs.readFileSync(s.full, 'utf8');
-        if (content.includes(MARKER)) fs.writeFileSync(s.full, stripHook(content), 'utf8');
-      }
-      const unpackedSet = new Set(extracted.unpacked || []);
-      const tmpOut = asarPath + '.rtl-new';
-      asar.createPackageFromDirectory(workDir, tmpOut, { shouldUnpack: (rel) => unpackedSet.has(rel) });
-      fs.renameSync(tmpOut, asarPath);
-      return { ok: true, mode: 'surgical', asarPath };
-    } finally {
-      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+      return { ok: true, mode: 'clean', asarPath, message: 'این برنامه پچ نشده است.' };
     }
+
+    workDir = fs.mkdtempSync(path.join(os.tmpdir(), 'rtl-universal-un-'));
+    const extracted = asar.extractAll(asarPath, workDir);
+    for (const name of [HOOK_FILE, LEGACY_HOOK_FILE, ENGINE_FILE, CONFIG_FILE, CSS_FILE, INJECTED_FILE]) {
+      try { fs.rmSync(path.join(workDir, name), { force: true }); } catch (e) { /* ignore */ }
+    }
+    for (const s of walkScripts(workDir)) {
+      const content = fs.readFileSync(s.full, 'utf8');
+      if (content.includes(MARKER)) fs.writeFileSync(s.full, stripHook(content), 'utf8');
+    }
+    const unpackedSet = new Set(extracted.unpacked || []);
+    const tmpOut = asarPath + '.rtl-new';
+    const tmpOutUnpacked = tmpOut + '.unpacked';
+    try { fs.rmSync(tmpOut, { force: true }); } catch (e) { /* ignore */ }
+    try { fs.rmSync(tmpOutUnpacked, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    asar.createPackageFromDirectory(workDir, tmpOut, {
+      shouldUnpack: (rel) => unpackedSet.has(rel),
+      originalHeader: extracted.header,
+      preserveUnpacked: extracted.unpacked,
+      missingUnpacked: extracted.missingUnpacked
+    });
+    const newHeaderSha = asar.getHeaderSha256(tmpOut);
+    stagedFiles.push({ source: tmpOut, destination: asarPath, asar: true });
+    if (process.platform === 'win32') {
+      stagedFiles.push(...stageExecutableIntegrity(target.appRoot, target.launcher, newHeaderSha));
+    } else if (process.platform === 'darwin') {
+      stagedFiles.push(...stageMacPlistIntegrity(target.appRoot, newHeaderSha));
+    }
+    if (fs.existsSync(tmpOutUnpacked)) {
+      stagedFiles.push({ source: tmpOutUnpacked, destination: asarPath + '.unpacked' });
+    }
+    installStagedFiles(stagedFiles, () => {
+      if (asar.getHeaderSha256(asarPath) !== newHeaderSha) throw new Error('Unpatched ASAR verification failed');
+      for (const item of stagedFiles) {
+        if (!item.executable) continue;
+        const match = EXECUTABLE_INTEGRITY_RE.exec(fs.readFileSync(item.destination).toString('latin1'));
+        if (!match || match[2].toLowerCase() !== newHeaderSha.toLowerCase()) {
+          throw new Error('Unpatched executable ASAR integrity mismatch: ' + item.destination);
+        }
+      }
+    });
+    for (const item of stagedFiles) {
+      if (item.executable || item.plist) {
+        try { fs.rmSync(item.destination + BACKUP_SUFFIX, { force: true }); } catch (e) { /* ignore */ }
+      }
+    }
+    return { ok: true, mode: 'surgical', asarPath };
   } catch (e) {
     const friendly = friendlyFsError(e);
     return { ok: false, error: 'خطا هنگام حذف پچ: ' + friendly.error, errorEn: 'Error while unpatching: ' + friendly.errorEn };
+  } finally {
+    if (workDir) {
+      try { fs.rmSync(workDir, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    }
+    for (const item of stagedFiles) {
+      try { fs.rmSync(item.source, { recursive: true, force: true }); } catch (e) { /* ignore */ }
+    }
   }
 }
 
@@ -1088,8 +1298,8 @@ CyrusAsha_UniversalRTL-1.1.0 — پچر راست‌چین هوشمند برای 
 نمونه‌ها:
   node patch-electron.js --list
   node patch-electron.js --name hermes
-  node patch-electron.js --app "%LOCALAPPDATA%\\Programs\\freebuff\\Freebuff.exe"
-  node patch-electron.js --app "C:\\Apps\\Freebuff" --unpatch
+  node patch-electron.js --app "<install-folder>\\App.exe" --dry-run
+  node patch-electron.js --app "<install-folder>" --unpatch
 
 نکته: قبل از پچ، برنامه را کاملاً ببند. یک بکاپ خودکار
 app.asar.rtl-backup ساخته می‌شود و --unpatch آن را برمی‌گرداند.
