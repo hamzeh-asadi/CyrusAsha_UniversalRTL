@@ -45,6 +45,10 @@ npm ci
 
 `npm run build:win` خروجی‌های نسخه‌دار را دوباره می‌سازد، کد GUI را bundle می‌کند، Node.js رسمی Windows را دریافت می‌کند و یک ZIP در `release/windows/` می‌سازد. برای استفاده، ZIP را استخراج و `Start.bat` را اجرا کنید. اگر اپ هدف در `Program Files` نصب شده، پنل را با دسترسی Administrator اجرا کنید؛ برنامه‌ی هدف را هم پیش از پچ کاملاً ببندید. پنل تازه پچ‌های قدیمی را «نیازمند به‌روزرسانی» نشان می‌دهد و دکمه‌ی به‌روزرسانی ارائه می‌کند. فایل‌های launcher در مخزن باید ASCII و CRLF بمانند؛ آزمون‌های `test/launchers.test.js` و `test/windows.test.js` این قراردادها و مسیرهای آن‌ها را بررسی می‌کنند.
 
+### شناسایی پویا (چنددرایوی)
+
+اگر Agentها روی درایو دیگری غیر از `C` نصب شده‌اند (Perch، WorkBuddy، …)، نسخه‌ی تازه‌ی پنل و پچر آن‌ها را خودکار در همه‌ی درایوها، فهرست نرم‌افزارهای نصب‌شده‌ی ویندوز، و میان‌برهای Start Menu/Desktop پیدا می‌کند. جزئیات در بخش «شناسایی پویا و چنددرایوی Agentها» در README آمده است. آزمون آن با `npm run test:scan` یا `node test/dynamic-scan.test.js` اجرا می‌شود (بدون نیاز به Playwright).
+
 ### آزمون‌ها و lint
 
 ```bash
@@ -99,6 +103,10 @@ The public `1.0.0` Firefox extension is available from the official [Firefox Add
 ### Portable Windows package
 
 `npm run build:win` rebuilds versioned artifacts, bundles the GUI, downloads the official Windows Node.js runtime, and creates a ZIP under `release/windows/`. Extract the ZIP and run `Start.bat`. Run the Control Panel as Administrator when the target app is under `Program Files`, and fully close the target app before patching. The updated panel marks stale embedded engines as needing an update and offers an Update action. Keep repository launcher files ASCII and CRLF; `test/launchers.test.js` and `test/windows.test.js` validate those contracts and the referenced paths.
+
+### Dynamic discovery (multi-drive)
+
+When agents live on a drive other than `C` (Perch, WorkBuddy, …), the updated panel and patcher find them automatically across every drive, the Windows installed-software registry, and Start Menu/Desktop shortcuts. See “Dynamic, multi-drive agent discovery” in the README. Run its test with `npm run test:scan` or `node test/dynamic-scan.test.js` (Playwright is not required).
 
 ### Tests and lint
 

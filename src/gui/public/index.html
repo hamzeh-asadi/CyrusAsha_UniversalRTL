@@ -134,6 +134,12 @@
   .chip.off{background:#eef0f6;color:#5b6478}
   .chip.warn{background:var(--warnbg);color:var(--warn)}
   .chip.custom{background:#ede9fe;color:#5b21b6}
+  .chip.drive{background:#e0f2fe;color:#075985;font-variant-numeric:tabular-nums}
+  .chip.unpacked{background:#f1f5f9;color:#475569}
+  .scan-scope{margin:0 18px 4px;padding:9px 11px;border-radius:11px;background:#f7f8fd;border:1px dashed var(--line);font-size:10.5px;color:#4b5568;line-height:1.9}
+  .scan-scope b{color:#4338ca}
+  .scan-scope .scope-drives{display:inline-flex;gap:5px;flex-wrap:wrap;vertical-align:middle}
+  .scan-scope .scope-drive{background:#e0f2fe;color:#075985;font-weight:800;padding:1px 7px;border-radius:99px;font-size:10px;direction:ltr}
   .app-actions{display:flex;gap:6px;flex:0 0 auto}
   .empty{text-align:center;padding:30px 18px;color:var(--muted);font-size:12.5px;line-height:2}
   .empty .big{font-size:34px;display:block;margin-bottom:6px}
@@ -266,12 +272,15 @@
         <div class="stat"><b id="st-backups">۰</b><span data-i18n="apps.statBackups">بکاپ آماده</span></div>
       </div>
 
+      <!-- محدوده‌ی اسکن پویا: درایوها و مسیرهایی که همین حالا گشته می‌شوند -->
+      <div class="scan-scope" id="scan-scope" hidden></div>
+
       <div class="apps" id="apps">
         <div class="skel"></div><div class="skel"></div><div class="skel"></div>
       </div>
 
       <div class="add-row">
-        <input id="add-path" data-i18n-ph="apps.addPlaceholder" placeholder="مسیر exe یا پوشه‌ی نصب، مثلاً  C:\Program Files\SomeAgent" spellcheck="false">
+        <input id="add-path" data-i18n-ph="apps.addPlaceholder" placeholder="مسیر exe یا پوشه‌ی نصب، یا درایو/پوشه‌ی والد مثل  D:\  یا  D:\Apps" spellcheck="false">
         <button class="btn soft" id="btn-add" data-i18n="apps.addBtn">افزودن مسیر</button>
       </div>
     </section>
@@ -473,13 +482,18 @@
       'apps.notFound': 'برنامه‌ای پیدا نشد — مسیر را دستی اضافه کن',
       'apps.emptyTitle': 'هیچ اپ Electron با resources/app.asar پیدا نشد.',
       'apps.emptyDesc': 'اگر برنامه در مسیر غیرمعمولی نصب شده، مسیر exe یا پوشه‌ی نصبش را پایین اضافه کن.',
-      'apps.addPlaceholder': 'مسیر exe یا پوشه‌ی نصب، مثلاً  C:\\Program Files\\SomeAgent',
+      'apps.addPlaceholder': 'مسیر exe یا پوشه‌ی نصب، یا درایو/پوشه‌ی والد مثل  D:\\  یا  D:\\Apps',
       'apps.addBtn': 'افزودن مسیر',
       'chip.patched': 'پچ‌شده',
       'chip.unpatched': 'پچ‌نشده',
       'chip.updateRequired': 'نیازمند به‌روزرسانی',
       'chip.updateTitle': 'موتور داخل برنامه قدیمی است؛ برای به‌روزرسانی دوباره پچ کن.',
       'chip.custom': 'دستی',
+      'chip.unpacked': 'بدون ASAR',
+      'chip.unpackedTitle': 'این برنامه به‌جای app.asar پوشه‌ی resources/app دارد؛ پچ مستقیم روی همان پوشه اعمال می‌شود.',
+      'scan.scope': 'اسکن پویا روی {n} محل — درایوها:',
+      'scan.scopeNoDrives': 'اسکن پویا روی {n} مسیر',
+      'scan.scopeDrives': 'درایوهای اسکن‌شده',
       'chip.integrity': 'یکپارچگی ASAR',
       'chip.integrityTitle': 'این برنامه بررسی یکپارچگی ASAR دارد؛ اگر بعد از پچ اجرا نشد، حذف پچ را بزن',
       'btn.patch': 'پچ',
@@ -556,6 +570,7 @@
       'toast.confirmUnpatchAll': 'پچ همه‌ی برنامه‌ها حذف و نسخه‌های اصلی بازگردانی شوند؟',
       'toast.scanDone': 'اسکن کامل شد',
       'toast.pathAdded': 'مسیر اضافه شد',
+      'toast.pathAddedMany': 'مسیر اضافه شد — {n} برنامه پیدا شد',
       'toast.pathInvalid': 'مسیر را وارد کن',
       'toast.saved': 'تنظیمات ذخیره شد — روی پچ‌های بعدی اعمال می‌شود',
       'toast.saveFailed': 'ذخیره ناموفق',
@@ -604,13 +619,18 @@
       'apps.notFound': 'No apps found — add a path manually',
       'apps.emptyTitle': 'No Electron app with resources/app.asar was found.',
       'apps.emptyDesc': 'If your app is installed in an unusual place, add its exe or install folder below.',
-      'apps.addPlaceholder': 'Path to exe or install folder, e.g.  C:\\Program Files\\SomeAgent',
+      'apps.addPlaceholder': 'Path to exe or install folder, or a drive/parent folder such as  D:\\  or  D:\\Apps',
       'apps.addBtn': 'Add path',
       'chip.patched': 'Patched',
       'chip.unpatched': 'Not patched',
       'chip.updateRequired': 'Update needed',
       'chip.updateTitle': 'The embedded engine is out of date; apply the patch again to update it.',
       'chip.custom': 'Manual',
+      'chip.unpacked': 'Unpacked',
+      'chip.unpackedTitle': 'This app uses resources/app instead of app.asar; the patch is applied directly to that folder.',
+      'scan.scope': 'Dynamic scan across {n} locations — drives:',
+      'scan.scopeNoDrives': 'Dynamic scan across {n} locations',
+      'scan.scopeDrives': 'Scanned drives',
       'chip.integrity': 'ASAR integrity',
       'chip.integrityTitle': 'This app verifies ASAR integrity; if it fails to start after patching, use Unpatch',
       'btn.patch': 'Patch',
@@ -687,6 +707,7 @@
       'toast.confirmUnpatchAll': 'Remove the patch from every app and restore the originals?',
       'toast.scanDone': 'Scan finished',
       'toast.pathAdded': 'Path added',
+      'toast.pathAddedMany': 'Path added — {n} apps found',
       'toast.pathInvalid': 'Please enter a path',
       'toast.saved': 'Settings saved — applied to future patches',
       'toast.saveFailed': 'Could not save',
@@ -821,6 +842,39 @@
    * ۳) رندر بخش‌ها
    * ========================================================================== */
 
+  /** محدوده‌ی اسکن پویا: درایوها و مسیرهای اسکن‌شده را نشان می‌دهد.
+   *  این باعث می‌شود کاربر ببیند فقط درایو C گشته نمی‌شود و برنامه‌های روی
+   *  درایوهای دیگر (D:، E:، …) هم پوشش داده می‌شوند. */
+  function renderScanScope() {
+    var el = $('#scan-scope');
+    if (!el) return;
+    var locs = (state && state.scanLocations) || [];
+    var drives = (state && state.drives) || [];
+    var dirs = (state && state.scanDirs) || [];
+    if (!locs.length && !dirs.length) { el.hidden = true; return; }
+    var shown = [];
+    for (var i = 0; i < locs.length && shown.length < 6; i++) shown.push(locs[i]);
+    var html = '';
+    if (drives.length) {
+      html += esc(t('scan.scope', { n: num(locs.length + dirs.length) })) + ' ' +
+        '<span class="scope-drives">' + drives.map(function (d) {
+          return '<span class="scope-drive">' + esc(d.replace(/\\$/, '')) + '</span>';
+        }).join('') + '</span>';
+    } else {
+      html += esc(t('scan.scopeNoDrives', { n: num(locs.length + dirs.length) }));
+    }
+    if (shown.length) {
+      html += '<br><span style="direction:ltr;display:inline-block;word-break:break-all">' +
+        shown.map(esc).join(' · ') + (locs.length > shown.length ? ' …' : '') + '</span>';
+    }
+    if (dirs.length) {
+      html += '<br><b>' + esc(t('chip.custom')) + ':</b> <span style="direction:ltr;display:inline-block;word-break:break-all">' +
+        dirs.map(esc).join(' · ') + '</span>';
+    }
+    el.innerHTML = html;
+    el.hidden = false;
+  }
+
   /** کارت‌های برنامه */
   function renderApps() {
     var apps = (state && state.apps) || [];
@@ -831,6 +885,7 @@
     $('#st-backups').textContent = num(apps.filter(function (a) { return a.backup; }).length);
     $('#apps-sub').textContent = apps.length ? t('apps.found', { n: num(apps.length) }) : t('apps.notFound');
 
+    renderScanScope();
     if (!apps.length) {
       box.innerHTML = '<div class="empty"><span class="big">🔍</span>' +
         esc(t('apps.emptyTitle')) + '<br>' + esc(t('apps.emptyDesc')) + '</div>';
@@ -845,6 +900,8 @@
         : app.patched ? '<span class="chip on">' + esc(t('chip.patched')) + '</span>'
                       : '<span class="chip off">' + esc(t('chip.unpatched')) + '</span>';
       if (app.custom) chips += ' <span class="chip custom">' + esc(t('chip.custom')) + '</span>';
+      if (app.kind === 'unpacked') chips += ' <span class="chip unpacked" title="' + esc(t('chip.unpackedTitle')) + '">' + esc(t('chip.unpacked')) + '</span>';
+      if (app.drive) chips += ' <span class="chip drive" title="' + esc(t('scan.scopeDrives')) + '">' + esc(app.drive) + '</span>';
       if (app.hasIntegrity) {
         chips += ' <span class="chip warn" title="' + esc(t('chip.integrityTitle')) + '">' +
                  esc(t('chip.integrity')) + '</span>';
@@ -856,7 +913,7 @@
           '<div class="app-title"><b>' + esc(app.name) + '</b>' +
             (app.version ? '<span class="ver">v' + esc(app.version) + '</span>' : '') + chips +
           '</div>' +
-          '<div class="app-path" title="' + esc(app.asar) + '">' + esc(app.asar) + '</div>' +
+          '<div class="app-path" title="' + esc(app.asar || app.appDir || app.appRoot) + '">' + esc(app.asar || app.appDir || app.appRoot) + '</div>' +
         '</div>' +
         '<div class="app-actions">' +
           (app.patched && !needsUpdate
@@ -945,7 +1002,7 @@
       b.classList.toggle('active', b.dataset.lang === lang);
     });
     translateStatic();
-    if (state) { renderApps(); renderIdes(); renderSettings(); renderBanner(); }
+    if (state) { renderApps(); renderIdes(); renderSettings(); renderBanner(); renderScanScope(); }
     updateTester();
     renderLog(); // گزارش‌های قبلی با زبان جدید دوباره نوشته می‌شوند
   }
@@ -1069,7 +1126,11 @@
     var p = $('#add-path').value.trim();
     if (!p) return toast(t('toast.pathInvalid'), 'err');
     var r = await api('/api/add-path', { path: p });
-    if (r.ok) { $('#add-path').value = ''; toast(t('toast.pathAdded'), 'ok'); await refresh(); await pollLog(); }
+    if (r.ok) {
+      $('#add-path').value = '';
+      toast(r.kind === 'folder' ? t('toast.pathAddedMany', { n: num(r.count || 0) }) : t('toast.pathAdded'), 'ok');
+      await refresh(); await pollLog();
+    }
     else toast(errOf(r), 'err');
   });
   $('#add-path').addEventListener('keydown', function (e) {

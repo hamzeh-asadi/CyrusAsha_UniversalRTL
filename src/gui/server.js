@@ -17,6 +17,7 @@ const { spawnSync } = require('child_process');
 
 const patcher = require('../patcher/patch-electron');
 const asar = require('../patcher/asar');
+const scanner = require('../patcher/scan');
 
 /* ============================================================================
  * مرکز کنترل CyrusAsha_UniversalRTL-1.0.0 — سرور محلی
@@ -85,6 +86,7 @@ const DEFAULT_CONFIG = {
   extraCSS: '',
   cssFile: '',
   customApps: [],
+  scanDirs: [],
   lastScan: null
 };
 
@@ -146,99 +148,148 @@ function log(code, level, params) {
 
 /* ------------------------------------------------------------------ *
  * App discovery
- * ------------------------------------------------------------------ */
+ * ---------------------------------------------------------------------------- */
+/* این بخش از src/patcher/scan.js استفاده می‌کند: اسکن پویای همه‌ی درایوها،
+ * فهرست نرم‌افزارهای نصب‌شده‌ی ویندوز (دفتر ثبت + میان‌برها)، پوشه‌های شخصی
+ * کاربر، و مسیرهای دستی. هیچ فهرست ثابتی از «اسم Agentها» وجود ندارد؛ هر
+ * پوشه‌ای که ساختار Electron داشته باشد (resources/app.asar یا resources/app)
+ * پیدا می‌شود — بنابراین Perch، WorkBuddy و Agentهای بعدی هم خودکار شناسایی
+ * می‌شوند، حتی اگر روی درایو D یا E منتقل شده باشند. */
 function isFile(p) { try { return fs.statSync(p).isFile(); } catch (e) { return false; } }
 function isDir(p) { try { return fs.statSync(p).isDirectory(); } catch (e) { return false; } }
 
-/* یک پوشه را (تا دو سطح) می‌گردد و هر زیرپوشه‌ای که resources/app.asar دارد
- * را به‌عنوان یک برنامه ثبت می‌کند.
- * نکته: خودِ پوشه‌ی پایه «برنامه» نیست؛ مجموعه‌ای از برنامه‌هاست. */
-function scanRoot(root, found, depth) {
-  if (!root || !isDir(root) || depth < 0) return;
-  const base = path.resolve(root);
-  const push = (dir) => {
-    const asarPath = path.join(dir, 'resources', 'app.asar');
-    // A scan root is a *container* of apps, not an app itself.
-    if (path.resolve(dir) === base) return;
-    if (isFile(asarPath)) found.push({ appRoot: dir, asar: asarPath });
+/* فهرست مسیرهای اسکن دستی: هم متغیر محیطی (تست/پرتابل) هم چیزهایی که
+ * کاربر در پنل اضافه کرده (config.scanDirs). */
+function customScanDirs() {
+  const out = [];
+  const add = (p) => { if (p && !out.includes(p)) out.push(p); };
+  const env = process.env.RTL_UNIVERSAL_SCAN_DIRS || process.env.RTL_UNIVERSAL_SCAN_ROOTS;
+  if (env) env.split(path.delimiter).map((x) => x.trim()).filter(Boolean).forEach(add);
+  for (const d of (Array.isArray(config.scanDirs) ? config.scanDirs : [])) add(d);
+  return out;
+}
+
+/* مسیرهای اسکن پیش‌فرض (نه درایوها؛ درایوها جداگانه در state.drives می‌آیند)
+ * برای نمایش در رابط کاربری که نشان دهد اسکن پویا روی چه محل‌هایی انجام می‌شود. */
+function scanLocations() {
+  const out = [];
+  const add = (d) => {
+    if (!d) return;
+    const resolved = path.resolve(d);
+    if (!out.some((x) => x.toLowerCase() === resolved.toLowerCase())) out.push(resolved);
   };
-  let entries = [];
-  try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch (e) { return; }
-  for (const ent of entries) {
-    if (!ent.isDirectory()) continue;
-    if (ent.name === 'node_modules' || ent.name.startsWith('.')) continue;
-    const dir = path.join(root, ent.name);
-    push(dir);
-    if (depth > 0) {
-      let children = [];
-      try { children = fs.readdirSync(dir, { withFileTypes: true }); } catch (e) { continue; }
-      for (const child of children) {
-        if (child.isDirectory()) push(path.join(dir, child.name));
-      }
+  const disabled = process.env.RTL_UNIVERSAL_DISABLE_DEFAULT_SCAN === '1';
+  if (!disabled) {
+    if (process.platform === 'win32') {
+      for (const d of scanner.windowsDefaultRoots()) add(d);
+    } else if (process.platform === 'darwin') {
+      const home = os.homedir();
+      for (const d of ['/Applications', path.join(home, 'Applications')]) add(d);
+    } else {
+      const home = os.homedir();
+      for (const d of ['/opt', '/usr/lib', '/usr/share', path.join(home, '.local', 'share')]) add(d);
     }
   }
+  for (const d of customScanDirs()) add(d);
+  return out;
 }
 
-function customScanDirs() {
-  const env = process.env.RTL_UNIVERSAL_SCAN_DIRS;
-  if (!env) return [];
-  return env.split(path.delimiter).map((s) => s.trim()).filter(Boolean);
-}
+/* یک ورودی خام (از هر منبعی) را به آیتم کامل رابط تبدیل می‌کند. */
+function toAppItem(entry, opts) {
+  opts = opts || {};
+  const isUnpacked = entry.kind === 'unpacked';
+  const asarPath = isUnpacked ? null : entry.asar;
+  const resourcesDir = entry.resourcesDir || (asarPath ? path.dirname(asarPath) : null);
+  const appDir = isUnpacked ? (entry.appDir || null) : null;
+  const keySource = resourcesDir || appDir || entry.appRoot;
 
-/* فهرست نهایی همه‌ی برنامه‌ها.
- * منابع:
- *   ۱. مسیرهای استاندارد سیستم‌عامل (patcher.detectApps)
- *   ۲. متغیر محیطی RTL_UNIVERSAL_SCAN_DIRS (برای تست/پرتابل)
- *   ۳. مسیرهای دستی‌ای که کاربر اضافه کرده
- * برای هر برنامه نام/نسخه را از package.json داخل asar می‌خوانیم و
- * وضعیت پچ را مشخص می‌کنیم. */
-function listApps() {
-  const apps = new Map();
-  const addRaw = (appRoot, asarPath, launcher) => {
-    const key = path.resolve(asarPath).toLowerCase();
-    if (apps.has(key)) return;
-    let info = null;
+  let info = null;
+  if (!isUnpacked) {
     try { info = asar.readManifest(asarPath); } catch (e) { info = null; }
-    let patched = false;
-    let patchCurrent = false;
-    let hasIntegrity = false;
-    try {
-      patched = patcher.isPatched(asarPath);
-      patchCurrent = patched && patcher.isPatchCurrent(asarPath);
+  } else if (appDir) {
+    try { info = JSON.parse(fs.readFileSync(path.join(appDir, 'package.json'), 'utf8')); } catch (e) { info = null; }
+  }
+
+  let patched = false;
+  let patchCurrent = false;
+  let hasIntegrity = false;
+  try {
+    const target = isUnpacked ? { kind: 'unpacked', appDir } : asarPath;
+    patched = patcher.isPatched(target);
+    patchCurrent = patched && patcher.isPatchCurrent(target);
+    if (!isUnpacked) {
       const h = asar.readHeader(asarPath);
       hasIntegrity = !!(h.header && h.header.integrity);
-    } catch (e) { /* ignore */ }
-    apps.set(key, {
-      id: Buffer.from(key).toString('base64url').slice(0, 16),
-      appRoot,
-      asar: asarPath,
-      launcher: launcher || null,
-      name: (info && (info.productName || info.name)) || path.basename(appRoot),
-      version: (info && info.version) || null,
-      patched,
-      patchCurrent,
-      hasIntegrity,
-      backup: isFile(asarPath + patcher.BACKUP_SUFFIX),
-      custom: false
-    });
+    }
+  } catch (e) { /* ignore */ }
+
+  const key = String(keySource || entry.appRoot).toLowerCase();
+  return {
+    id: Buffer.from(key).toString('base64url').slice(0, 16),
+    appRoot: entry.appRoot,
+    asar: asarPath,
+    appDir: appDir,
+    kind: isUnpacked ? 'unpacked' : 'asar',
+    resourcesDir: resourcesDir,
+    drive: (() => {
+      if (process.platform === 'win32' && /^[A-Za-z]:/.test(entry.appRoot)) return entry.appRoot.slice(0, 2).toUpperCase();
+      return null;
+    })(),
+    launcher: entry.launcher || null,
+    name: (info && (info.productName || info.name)) || entry.name || path.basename(entry.appRoot),
+    version: (info && info.version) || entry.version || null,
+    patched,
+    patchCurrent,
+    hasIntegrity,
+    backup: (!isUnpacked && asarPath) ? isFile(asarPath + patcher.BACKUP_SUFFIX) : false,
+    custom: !!opts.custom
+  };
+}
+
+function listApps(options) {
+  const opts = options || {};
+  const apps = new Map();
+  const addCandidate = (c, extra) => {
+    if (!c) return;
+    const item = toAppItem(c, extra);
+    apps.set(String(item.resourcesDir || item.appDir || item.appRoot).toLowerCase(), item);
   };
 
-  // Built-in detection
-  try {
-    for (const c of patcher.detectApps()) addRaw(c.appRoot, c.asar, c.launcher);
-  } catch (e) { log('scan_default_error', 'error', { error: e.message }); }
-
-  // Extra scan roots (env + custom dirs)
   const roots = customScanDirs();
-  for (const c of config.customApps) {
-    const t = patcher.resolveTarget(c);
-    if (t) addRaw(t.appRoot, t.asar, null);
-    else if (isDir(c)) roots.push(c);
+  const customRoots = Array.isArray(config.customApps) ? config.customApps : [];
+  const customSet = new Set(customRoots.map((r) => path.resolve(r).toLowerCase()));
+
+  try {
+    const detected = patcher.detectApps({
+      roots,
+      fresh: !!opts.fresh
+    });
+    for (const c of detected) {
+      addCandidate(c, { custom: customSet.has(path.resolve(c.appRoot).toLowerCase()) });
+    }
+  } catch (e) {
+    log('scan_default_error', 'error', { error: e.message });
   }
-  for (const root of roots) {
-    const found = [];
-    scanRoot(root, found, 2);
-    for (const f of found) addRaw(f.appRoot, f.asar, null);
+
+  // مسیرهای دستی که کاربر مستقیم اضافه کرده (خود برنامه، نه پوشه‌ی والد) —
+  // حتی اگر اسکن خودکار در دسترس نبود، همیشه در فهرست باشند.
+  for (const raw of customRoots) {
+    const target = patcher.resolveTarget(raw);
+    if (!target) continue;
+    const found = scanner.candidateFromAppRoot(target.appRoot, null);
+    if (found) addCandidate(found, { custom: true });
+    else {
+      // ورودی مستقیم exe برای اپ unpacked یا عجیب؛ با target بساز
+      addCandidate({
+        appRoot: target.appRoot,
+        asar: target.asar || null,
+        kind: target.kind || 'asar',
+        resourcesDir: target.resourcesDir || null,
+        appDir: target.appDir || null,
+        name: path.basename(target.appRoot),
+        launcher: null
+      }, { custom: true });
+    }
   }
 
   const list = Array.from(apps.values());
@@ -250,8 +301,11 @@ function findApp(appRoot) {
   if (!appRoot) return null;
   const apps = listApps();
   const needle = path.resolve(String(appRoot)).toLowerCase();
-  return apps.find((a) => path.resolve(a.appRoot).toLowerCase() === needle ||
-    path.resolve(a.asar).toLowerCase() === needle) || null;
+  return apps.find((a) =>
+    path.resolve(a.appRoot).toLowerCase() === needle ||
+    (a.asar && path.resolve(a.asar).toLowerCase() === needle) ||
+    (a.appDir && path.resolve(a.appDir).toLowerCase() === needle) ||
+    (a.resourcesDir && path.resolve(a.resourcesDir).toLowerCase() === needle)) || null;
 }
 
 /* ------------------------------------------------------------------ *
@@ -513,6 +567,13 @@ function statePayload() {
     platform: process.platform,
     home: CONFIG_DIR,
     scanDirs: customScanDirs(),
+    scanLocations: scanLocations(),
+    drives: (() => {
+      try {
+        if (process.env.RTL_UNIVERSAL_DISABLE_DEFAULT_SCAN === '1') return [];
+        return process.platform === 'win32' ? scanner.readWindowsMeta().drives : [];
+      } catch (e) { return []; }
+    })(),
     stats: {
       total: apps.length,
       patched: apps.filter((a) => a.patched && a.patchCurrent).length,
@@ -542,8 +603,17 @@ async function handleApi(req, res, pathname) {
     }
 
     if (req.method === 'POST' && pathname === '/api/scan') {
+      const body = await readBody(req);
       log('scan_started');
-      const apps = listApps();
+      try { patcher.invalidateScanCache(); } catch (e) { /* ignore */ }
+      if (body && body.path) {
+        const extraPath = String(body.path).trim();
+        if (extraPath && isDir(extraPath) && !config.scanDirs.includes(extraPath)) {
+          config.scanDirs.push(extraPath);
+          saveConfig(config);
+        }
+      }
+      const apps = listApps({ fresh: true });
       log('scan_done', 'info', { count: apps.length });
       return json(res, 200, { ok: true, apps });
     }
@@ -598,24 +668,64 @@ async function handleApi(req, res, pathname) {
       const body = await readBody(req);
       const p = String(body.path || '').trim();
       if (!p) return json(res, 400, { ok: false, error: 'مسیر خالی است.' });
-      const expanded = p.replace(/%([^%]+)%/g, (_, v) => process.env[v] || process.env[v.toUpperCase()] || '').replace(/^~/, os.homedir());
+      const expanded = p.replace(/%([^%]+)%/g, (_, v) => process.env[v] || process.env[v.toUpperCase()] || '')
+        .replace(/^~/, os.homedir());
       if (!isFile(expanded) && !isDir(expanded)) {
         return json(res, 400, { ok: false, error: 'مسیر پیدا نشد: ' + expanded });
       }
+      // ۱) مسیر مستقیم یک برنامه (exe / پوشه‌ی نصب / resources / app.asar)
       const t = patcher.resolveTarget(expanded);
-      if (!t) return json(res, 400, { ok: false, error: 'در این مسیر app.asar پیدا نشد.' });
-      if (!config.customApps.includes(t.appRoot)) {
-        config.customApps.push(t.appRoot);
-        saveConfig(config);
+      if (t) {
+        const appRoot = t.appRoot;
+        if (!config.customApps.includes(appRoot)) {
+          config.customApps.push(appRoot);
+          saveConfig(config);
+        }
+        // اگر این برنامه unpacked است هم پشتیبانی می‌شود
+        log('path_added', 'ok', { path: appRoot });
+        return json(res, 200, { ok: true, appRoot, kind: t.kind || 'asar', apps: listApps({ fresh: true }) });
       }
-      log('path_added', 'ok', { path: t.appRoot });
-      return json(res, 200, { ok: true, appRoot: t.appRoot });
+      // ۲) پوشه‌ی والد یا درایو که ممکن است چند برنامه داخلش باشد
+      if (isDir(expanded)) {
+        const resolved = path.resolve(expanded);
+        const found = scanner.scanInRoots([resolved]);
+        if (found.length) {
+          if (!Array.isArray(config.scanDirs)) config.scanDirs = [];
+          if (!config.scanDirs.includes(resolved)) config.scanDirs.push(resolved);
+          saveConfig(config);
+          try { patcher.invalidateScanCache(); } catch (e) { /* ignore */ }
+          log('path_added', 'ok', { path: resolved });
+          return json(res, 200, {
+            ok: true,
+            appRoot: resolved,
+            kind: 'folder',
+            count: found.length,
+            apps: listApps({ fresh: true }),
+            found: found.map((c) => ({ name: c.name, appRoot: c.appRoot, kind: c.kind }))
+          });
+        }
+        return json(res, 400, {
+          ok: false,
+          error: 'داخل این پوشه app.asar یا resources/app پیدا نشد.',
+          errorEn: 'No app.asar or resources/app was found inside this folder.'
+        });
+      }
+      return json(res, 400, {
+        ok: false,
+        error: 'در این مسیر app.asar یا resources/app پیدا نشد.',
+        errorEn: 'No app.asar or resources/app was found at this path.'
+      });
     }
 
     if (req.method === 'POST' && pathname === '/api/remove-path') {
       const body = await readBody(req);
-      config.customApps = config.customApps.filter((p) => p !== body.appRoot);
+      const target = String(body.appRoot || '');
+      config.customApps = config.customApps.filter((p) => p !== target);
+      if (Array.isArray(config.scanDirs)) {
+        config.scanDirs = config.scanDirs.filter((p) => p !== target);
+      }
       saveConfig(config);
+      try { patcher.invalidateScanCache(); } catch (e) { /* ignore */ }
       return json(res, 200, { ok: true });
     }
 
@@ -739,6 +849,12 @@ function startListening(port) {
     console.log('  CyrusAsha_UniversalRTL-1.0.0 Control Panel → ' + url);
     console.log('  (standalone: ' + (isStandalone() ? 'yes' : 'no') + ' — root: ' + ROOT + ')');
     console.log('');
+    // گرم‌کردن کش اسکن در پس‌زمینه: اسکن همه‌ی درایوها/دفتر ثبت ممکن است چند
+    // ثانیه طول بکشد؛ اگر همین حالا شروع شود، وقتی مرورگر صفحه را باز می‌کند
+    // نتیجه آماده است و اولین /api/state فوری پاسخ می‌دهد.
+    setTimeout(() => {
+      try { listApps(); } catch (e) { /* ignore warm-up errors */ }
+    }, 25);
     openBrowser(url);
   });
 }
